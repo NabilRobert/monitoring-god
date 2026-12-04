@@ -1,0 +1,62 @@
+/* The gate's login page. Palette: #928fbd #7e72a5 #a0b6c1 #b2bfc7 #3f3163. */
+:root {
+  color-scheme: light;
+  --page: #eef0f5;
+  --surface: #ffffff;
+  --ink: #221a3b;
+  --ink-2: #5e5a7a;
+  --line: #dcd9e8;
+  --accent: #3f3163;
+  --accent-ink: #ffffff;
+  --focus: #7e72a5;
+  --bad-bg: #fbe9ea;
+  --bad-ink: #8f1d1e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #151127;
+    --surface: #1f1937;
+    --ink: #eceaf6;
+    --ink-2: #aaa6cc;
+    --line: #3a3262;
+    --accent: #928fbd;
+    --accent-ink: #151127;
+    --focus: #a0b6c1;
+    --bad-bg: #3b1d2c;
+    --bad-ink: #ffc9c9;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--page);
+  color: var(--ink);
+  background-image: linear-gradient(180deg, #3f3163 0, #3f3163 34vh, transparent 34vh);
+}
+main { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
+.card {
+  width: 100%; max-width: 380px; background: var(--surface); border-radius: 16px;
+  padding: 28px 24px 22px; display: flex; flex-direction: column; gap: 6px;
+  box-shadow: 0 12px 40px rgba(20, 14, 40, 0.25);
+}
+h1 { margin: 10px 0 0; font-size: 1.5rem; font-weight: 650; }
+.lead { margin: 0 0 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+.lead b { color: var(--ink); font-weight: 600; }
+label { font-size: .875rem; font-weight: 600; margin-top: 8px; }
+input {
+  font: inherit; font-size: 1.0625rem; padding: 11px 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+input:focus-visible, button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+button {
+  margin-top: 18px; font: inherit; font-weight: 650; padding: 12px; border: 0; border-radius: 10px;
+  background: var(--accent); color: var(--accent-ink); cursor: pointer;
+}
+button:hover { filter: brightness(1.08); }
+.msg { margin: 0 0 4px; padding: 10px 12px; border-radius: 10px; font-size: .9375rem; }
+.msg-bad, .msg-rate { background: var(--bad-bg); color: var(--bad-ink); }
+.msg-out { background: var(--page); color: var(--ink-2); }
+.foot { margin: 14px 0 0; font-size: .8125rem; color: var(--ink-2); }

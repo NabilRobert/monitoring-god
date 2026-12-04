@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#3f3163">
+<meta name="robots" content="noindex, nofollow">
+<title>Sign in</title>
+<link rel="icon" href="/_gate/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/_gate/static/gate.css">
+</head>
+<body>
+<main>
+  <form class="card" method="post" action="/_gate/login">
+    <img src="/_gate/static/icon.svg" alt="" width="44" height="44">
+    <h1>Sign in</h1>
+    <p class="lead">to continue to <b>{{site}}</b></p>
+    <!--message-->
+    <input type="hidden" name="rd" value="{{rd}}">
+    <label for="username">Username</label>
+    <input id="username" name="username" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required autofocus>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="off" autocapitalize="none" required>
+    <button type="submit">Sign in</button>
+    <p class="foot">Today's username and password are in your Telegram chat. Both change every morning.</p>
+  </form>
+</main>
+</body>
+</html>

@@ -1,0 +1,49 @@
+"""The gate's settings, read once from the environment (deploy/compose.yaml)."""
+
+import os
+from dataclasses import dataclass
+from datetime import timedelta, timezone
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Settings:
+    host_label: str
+    # When the username and password change each day, in `tz`.
+    rotate_hour: int
+    rotate_minute: int
+    tz: timezone
+    # "telegram" sends the new login to the chat; "log" prints it (preview, tests).
+    deliver: str
+    telegram_api_url: str
+    secrets_dir: Path
+    db_path: Path
+    # The parent domain the session cookie covers, so one sign-in opens every
+    # gated site under it. Empty: the cookie stays on the site signed in to.
+    cookie_domain: str
+    cookie_secure: bool
+    # Set by the reverse proxy to the visitor's address; ignored when empty.
+    client_ip_header: str
+    port: int
+
+
+def load() -> Settings:
+    env = os.environ.get
+    hour, minute = (int(p) for p in env("GATE_ROTATE_AT", "07:00").split(":"))
+    deliver = env("GATE_DELIVER", "telegram")
+    if deliver not in ("telegram", "log"):
+        raise SystemExit(f"GATE_DELIVER must be telegram or log, not {deliver!r}")
+    return Settings(
+        host_label=env("HOST_LABEL", "server"),
+        rotate_hour=hour,
+        rotate_minute=minute,
+        tz=timezone(timedelta(hours=float(env("GATE_UTC_OFFSET_HOURS", "7")))),
+        deliver=deliver,
+        telegram_api_url=env("TELEGRAM_API_URL", "https://api.telegram.org").rstrip("/"),
+        secrets_dir=Path(env("GATE_SECRETS_DIR", "/secrets")),
+        db_path=Path(env("GATE_DB", "/data/gate.db")),
+        cookie_domain=env("GATE_COOKIE_DOMAIN", "").strip().lstrip("."),
+        cookie_secure=env("GATE_COOKIE_SECURE", "true") != "false",
+        client_ip_header=env("GATE_CLIENT_IP_HEADER", ""),
+        port=int(env("GATE_PORT", "8080")),
+    )
