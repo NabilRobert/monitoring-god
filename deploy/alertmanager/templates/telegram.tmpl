@@ -4,14 +4,16 @@
      summary containing tags). Events list only firing alerts; states also
      list resolved ones.
 
-     Layout: a headline (status, severity, readable alert name), one line of
-     context, a line from Fern, a blank line, one bullet per alert with its
-     time, the runbook as a link, and Fern's signature. Times are in
-     Arthur's zone (WIB), not the server's.
+     Layout, top to bottom:
+       🔴 <name> · urgent        the state and how much it matters
+       📍 host · app             where
+       <Fern's line>             the mood, in italics
+       [quote per alert]         its summary, then when
+       📖 Runbook   — Fern 🌸
+     Times are in Arthur's zone (WIB), not the server's.
 
      Fern is the monitoring's name, with an anime girl's voice. Her line only
-     sets the mood: everything to act on stays in the headline, the bullets
-     and the runbook, worded as before. */}}
+     sets the mood: everything to act on is in the quotes and the runbook. */}}
 {{ define "telegram.sm.time" }}{{ date "Jan 2 15:04" (tz "Asia/Jakarta" .) }}{{ end }}
 
 {{/* Fern's line: by status, then severity, then the kind of alert. */}}
@@ -29,19 +31,28 @@ Eek! (；ﾟДﾟ) This one's urgent, please look right away! 💦
 {{- end }}
 {{- end }}
 
+{{ define "telegram.sm.name" -}}
+{{ reReplaceAll "([a-z])([A-Z])" "$1 $2" (reReplaceAll "([A-Z]+)([A-Z][a-z])" "$1 $2" .CommonLabels.alertname) }}
+{{- end }}
+
+{{ define "telegram.sm.headline" -}}
+{{ if ne .Status "firing" }}✅ <b>{{ template "telegram.sm.name" . }}</b> · fixed
+{{- else if eq .CommonLabels.severity "page" }}🔴 <b>{{ template "telegram.sm.name" . }}</b> · urgent
+{{- else }}🟡 <b>{{ template "telegram.sm.name" . }}</b> · no rush
+{{- end }}
+{{- end }}
+
 {{ define "telegram.sm.message" -}}
-{{ if eq .Status "firing" -}}
-{{ if eq .CommonLabels.severity "page" }}🔴 <b>PAGE</b>{{ else }}🟡 <b>TICKET</b>{{ end }}
-{{- else }}✅ <b>RESOLVED</b>{{ end }} · <b>{{ reReplaceAll "([a-z])([A-Z])" "$1 $2" (reReplaceAll "([A-Z]+)([A-Z][a-z])" "$1 $2" .CommonLabels.alertname) }}</b>
-<i>{{ .CommonLabels.host }}{{ with .CommonLabels.app }} · {{ . }}{{ end }}{{ with .CommonLabels.user }} · user {{ . }}{{ end }}{{ if gt (len .Alerts) 1 }} · {{ len .Alerts }} alerts{{ end }}</i>
-{{ template "telegram.sm.fern" . }}
-{{ with .Alerts.Firing }}
-{{ range . }}• {{ .Annotations.summary }}
-   <i>{{ if .Labels.event_id }}at{{ else }}since{{ end }} {{ template "telegram.sm.time" .StartsAt }}</i>
-{{ end }}{{ end }}{{ with .Alerts.Resolved }}
-{{ range . }}✓ {{ .Annotations.summary }}
-   <i>{{ template "telegram.sm.time" .StartsAt }} → {{ template "telegram.sm.time" .EndsAt }}</i>
-{{ end }}{{ end }}
-📖 <a href="{{ (index .Alerts 0).Annotations.runbook_url }}">Runbook</a>
-— Fern 🌸
+{{ template "telegram.sm.headline" . }}
+📍 {{ .CommonLabels.host }}{{ with .CommonLabels.app }} · {{ . }}{{ end }}{{ with .CommonLabels.user }} · user {{ . }}{{ end }}{{ if gt (len .Alerts) 1 }} · {{ len .Alerts }} alerts{{ end }}
+<i>{{ template "telegram.sm.fern" . }}</i>
+{{ range .Alerts.Firing }}
+<blockquote>{{ .Annotations.summary }}
+🕒 {{ if .Labels.event_id }}at{{ else }}since{{ end }} {{ template "telegram.sm.time" .StartsAt }}</blockquote>
+{{- end }}
+{{- range .Alerts.Resolved }}
+<blockquote>✓ {{ .Annotations.summary }}
+🕒 {{ template "telegram.sm.time" .StartsAt }} → {{ template "telegram.sm.time" .EndsAt }}</blockquote>
+{{- end }}
+📖 <a href="{{ (index .Alerts 0).Annotations.runbook_url }}">Runbook</a>   — Fern 🌸
 {{- end }}

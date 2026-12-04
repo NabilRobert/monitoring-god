@@ -33,7 +33,8 @@ def test_ssh_login_pages(stack: Path):
     message = wait_for("SSH login: deploy (publickey) from 203.0.113.7")
     check(message, written, silent=False)
     text = text_of(message)
-    assert text.startswith("🔴 <b>PAGE</b> · <b>SSH Login</b>\n<i>e2e-host · user deploy</i>")
+    assert text.startswith("🔴 <b>SSH Login</b> · urgent\n📍 e2e-host · user deploy\n<i>")
+    assert "<blockquote>SSH login: deploy" in text
     assert '📖 <a href="https://example.org/runbooks/ssh-login.md">Runbook</a>' in text
     assert text.endswith("— Fern 🌸")
 
@@ -91,7 +92,7 @@ def test_new_listening_port_pages_then_resolves(stack: Path):
     message = wait_for("New listening TCP port 0.0.0.0:8080", timeout=120)
     check(message, written, silent=False)
     write_atomic(OUT / "net" / "tcp", TCP_BASE)
-    resolved = wait_for("✅ <b>RESOLVED</b> · <b>New Listening Port</b>", timeout=240)
+    resolved = wait_for("✅ <b>New Listening Port</b> · fixed", timeout=240)
     assert "✓ New listening TCP port 0.0.0.0:8080" in text_of(resolved)
 
 

@@ -24,11 +24,11 @@ def test_nothing_else_alerted(stack: Path):
         "SSHLogin", "SudoCommand", "SudoAuthFailure", "SSHFailedLoginFlood",
         "NewListeningPort", "DeliveryTest", "AppDown",
     }  # fmt: skip
-    # The headline is "<status> · <b>Alert Name</b>": the name with spaces
-    # added between words, so they are taken out again here.
+    # The headline is "<emoji> <b>Alert Name</b> · <urgency>": the name with
+    # spaces added between words, so they are taken out again here.
     names: set[str] = set()
     for message in messages():
-        headline = re.search(r"· <b>(.+?)</b>", text_of(message))
+        headline = re.match(r"\S+ <b>(.+?)</b>", text_of(message))
         assert headline is not None, text_of(message)
         names.add(headline.group(1).replace(" ", ""))
     assert names - expected == set()

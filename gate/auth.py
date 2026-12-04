@@ -75,11 +75,12 @@ class TelegramDelivery:
         # (deploy/alertmanager/templates/telegram.tmpl); the facts stay plain.
         lines = [
             f"🔑 <b>Today's login</b> · {html.escape(self._s.host_label)}",
-            "Here's your new key~ 🗝️ Keep it secret, okay? 🤫",
-            f"Username: <code>{username}</code>",
-            f"Password: <code>{password}</code>",
-            *([html.escape(self._s.link)] if self._s.link else []),
-            f"<i>Until {until}. Earlier logins and sessions no longer work.</i>",
+            "<i>Here's your new key~ 🗝️ Keep it secret, okay? 🤫</i>",
+            "",
+            f"<blockquote>Username: <code>{username}</code>",
+            f"Password: <code>{password}</code></blockquote>",
+            *([f"🔗 {html.escape(self._s.link)}"] if self._s.link else []),
+            f"⏳ Until {until}. Earlier logins and sessions no longer work.",
             FERN,
         ]
         return self._tg.send("\n".join(lines))
@@ -88,13 +89,16 @@ class TelegramDelivery:
         self._tg.delete(message_id)
 
     def signed_in(self, ip: str, site: str) -> None:
-        self._tg.send(
-            f"🔓 <b>Gate sign-in</b> · {html.escape(self._s.host_label)}\n"
-            f"<i>{html.escape(site)} from {html.escape(ip)}</i>\n"
-            "Okaeri~! 👋 Not you? (；￣Д￣) A new login signs everyone out:\n"
-            "<code>docker compose exec gate python -m gate rotate</code>\n"
-            f"{FERN}"
-        )
+        lines = [
+            f"🔓 <b>Gate sign-in</b> · {html.escape(self._s.host_label)}",
+            f"📍 {html.escape(site)} from {html.escape(ip)}",
+            "<i>Okaeri~! 👋</i>",
+            "",
+            "<blockquote>Not you? (；￣Д￣) A new login signs everyone out:",
+            "<code>docker compose exec gate python -m gate rotate</code></blockquote>",
+            FERN,
+        ]
+        self._tg.send("\n".join(lines))
 
 
 class LogDelivery:
