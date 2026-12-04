@@ -165,6 +165,7 @@ services:
       HOST_LABEL: ${HOST_LABEL:-server}
       GATE_COOKIE_DOMAIN: ${GATE_COOKIE_DOMAIN:-}
       GATE_ROTATE_AT: ${GATE_ROTATE_AT:-07:00}
+      GATE_LINK: ${GATE_LINK:-}
       # Set by the Caddy snippet from Cloudflare's CF-Connecting-IP.
       GATE_CLIENT_IP_HEADER: X-Gate-Client-IP
     read_only: true

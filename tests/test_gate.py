@@ -12,11 +12,18 @@ from pathlib import Path
 
 import pytest
 
-from gate.auth import FAILS_PER_IP, Auth, LogDelivery, RateLimited, next_rotation
+from gate.auth import (
+    FAILS_PER_IP,
+    Auth,
+    LogDelivery,
+    RateLimited,
+    TelegramDelivery,
+    next_rotation,
+)
 from gate.config import Settings
 from gate.server import GateHandler, safe_return_path
 from gate.store import Store
-from gate.telegram import TelegramError
+from gate.telegram import Telegram, TelegramError
 
 WIB = timezone(timedelta(hours=7))
 # 2026-12-04 10:00 WIB: three hours after the 07:00 rotation.
@@ -36,6 +43,7 @@ def settings(tmp_path: Path) -> Settings:
         db_path=tmp_path / "gate.db",
         cookie_domain="example.org",
         cookie_secure=True,
+        link="https://monitor.example.org",
         client_ip_header="X-Gate-Client-IP",
         port=0,
     )
@@ -144,6 +152,25 @@ def test_log_delivery_prints_the_login() -> None:
     lines: list[str] = []
     LogDelivery(lines.append).send_login("user", "pass", 0)
     assert lines == ["gate login: username user password pass"]
+
+
+class SentMessages(Telegram):
+    """Telegram without the network: keeps each message it is asked to send."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        super().__init__("http://telegram.invalid", tmp_path)
+        self.sent: list[str] = []
+
+    def send(self, html: str, *, silent: bool = True) -> int:
+        self.sent.append(html)
+        return len(self.sent)
+
+
+def test_the_login_message_links_to_the_page(tmp_path: Path) -> None:
+    tg = SentMessages(tmp_path)
+    TelegramDelivery(tg, settings(tmp_path)).send_login("user", "pass", T0)
+    assert "<code>user</code>" in tg.sent[0] and "<code>pass</code>" in tg.sent[0]
+    assert "https://monitor.example.org" in tg.sent[0]
 
 
 # Signing in

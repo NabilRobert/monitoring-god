@@ -74,6 +74,8 @@ class TelegramDelivery:
             f"Password: <code>{password}</code>",
             f"<i>Until {until}. Earlier logins and sessions no longer work.</i>",
         ]
+        if self._s.link:
+            lines.insert(3, html.escape(self._s.link))
         return self._tg.send("\n".join(lines))
 
     def retract(self, message_id: int) -> None:

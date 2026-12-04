@@ -22,6 +22,8 @@ class Settings:
     # gated site under it. Empty: the cookie stays on the site signed in to.
     cookie_domain: str
     cookie_secure: bool
+    # A page to open, put under the login in the Telegram message. Optional.
+    link: str
     # Set by the reverse proxy to the visitor's address; ignored when empty.
     client_ip_header: str
     port: int
@@ -44,6 +46,7 @@ def load() -> Settings:
         db_path=Path(env("GATE_DB", "/data/gate.db")),
         cookie_domain=env("GATE_COOKIE_DOMAIN", "").strip().lstrip("."),
         cookie_secure=env("GATE_COOKIE_SECURE", "true") != "false",
+        link=env("GATE_LINK", "").strip(),
         client_ip_header=env("GATE_CLIENT_IP_HEADER", ""),
         port=int(env("GATE_PORT", "8080")),
     )

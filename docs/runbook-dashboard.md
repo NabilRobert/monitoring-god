@@ -46,11 +46,13 @@ In `deploy/.env` add:
 ```
 COMPOSE_FILE=compose.yaml:front-network.yaml
 GATE_COOKIE_DOMAIN=<domain>
+GATE_LINK=https://monitor.<domain>
 # GATE_ROTATE_AT=07:00   (WIB, the default)
 ```
 
 `GATE_COOKIE_DOMAIN` makes one sign-in cover every gated site under
 `<domain>`. Leave it out to keep each site's sign-in separate.
+`GATE_LINK` puts that link under the login in the Telegram message.
 
 ## 3. Start them
 
