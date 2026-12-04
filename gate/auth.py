@@ -60,6 +60,9 @@ class Delivery(Protocol):
     def signed_in(self, ip: str, site: str) -> None: ...
 
 
+FERN = "— Fern 🌸"
+
+
 class TelegramDelivery:
     def __init__(self, telegram: Telegram, settings: Settings) -> None:
         self._tg = telegram
@@ -68,14 +71,17 @@ class TelegramDelivery:
     def send_login(self, username: str, password: str, valid_until: float) -> int | None:
         # "Dec 5 07:00 UTC+07:00"
         until = datetime.fromtimestamp(valid_until, self._s.tz).strftime("%b %-d %H:%M %Z")
+        # Fern, the monitoring's name, speaks as in the alerts
+        # (deploy/alertmanager/templates/telegram.tmpl); the facts stay plain.
         lines = [
             f"🔑 <b>Today's login</b> · {html.escape(self._s.host_label)}",
+            "Here's your new key~ 🗝️ Keep it secret, okay? 🤫",
             f"Username: <code>{username}</code>",
             f"Password: <code>{password}</code>",
+            *([html.escape(self._s.link)] if self._s.link else []),
             f"<i>Until {until}. Earlier logins and sessions no longer work.</i>",
+            FERN,
         ]
-        if self._s.link:
-            lines.insert(3, html.escape(self._s.link))
         return self._tg.send("\n".join(lines))
 
     def retract(self, message_id: int) -> None:
@@ -84,7 +90,10 @@ class TelegramDelivery:
     def signed_in(self, ip: str, site: str) -> None:
         self._tg.send(
             f"🔓 <b>Gate sign-in</b> · {html.escape(self._s.host_label)}\n"
-            f"<i>{html.escape(site)} from {html.escape(ip)}</i>"
+            f"<i>{html.escape(site)} from {html.escape(ip)}</i>\n"
+            "Okaeri~! 👋 Not you? (；￣Д￣) A new login signs everyone out:\n"
+            "<code>docker compose exec gate python -m gate rotate</code>\n"
+            f"{FERN}"
         )
 
 

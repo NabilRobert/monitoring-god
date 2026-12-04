@@ -5,15 +5,36 @@
      list resolved ones.
 
      Layout: a headline (status, severity, readable alert name), one line of
-     context, a blank line, one bullet per alert with its time, then the
-     runbook as a link. Times are in Arthur's zone (WIB), not the server's. */}}
+     context, a line from Fern, a blank line, one bullet per alert with its
+     time, the runbook as a link, and Fern's signature. Times are in
+     Arthur's zone (WIB), not the server's.
+
+     Fern is the monitoring's name, with an anime girl's voice. Her line only
+     sets the mood: everything to act on stays in the headline, the bullets
+     and the runbook, worded as before. */}}
 {{ define "telegram.sm.time" }}{{ date "Jan 2 15:04" (tz "Asia/Jakarta" .) }}{{ end }}
+
+{{/* Fern's line: by status, then severity, then the kind of alert. */}}
+{{ define "telegram.sm.fern" -}}
+{{ if ne .Status "firing" -}}
+Yatta~! ✨ It's all better now (｡•̀ᴗ-)✧ Thank you for waiting~
+{{- else if ne .CommonLabels.severity "page" -}}
+Umm… no rush, but Fern noticed something~ 🍵 Look when you're free, okay?
+{{- else if (index .Alerts 0).Labels.event_id -}}
+Halt! 🛡️ Fern caught this just now… please check it was you (・・;)
+{{- else if .CommonLabels.app -}}
+Eeek! (≧Д≦) {{ .CommonLabels.app }} needs you right now! Fern can't fix it alone 💦
+{{- else -}}
+Eek! (；ﾟДﾟ) This one's urgent, please look right away! 💦
+{{- end }}
+{{- end }}
 
 {{ define "telegram.sm.message" -}}
 {{ if eq .Status "firing" -}}
 {{ if eq .CommonLabels.severity "page" }}🔴 <b>PAGE</b>{{ else }}🟡 <b>TICKET</b>{{ end }}
 {{- else }}✅ <b>RESOLVED</b>{{ end }} · <b>{{ reReplaceAll "([a-z])([A-Z])" "$1 $2" (reReplaceAll "([A-Z]+)([A-Z][a-z])" "$1 $2" .CommonLabels.alertname) }}</b>
 <i>{{ .CommonLabels.host }}{{ with .CommonLabels.app }} · {{ . }}{{ end }}{{ with .CommonLabels.user }} · user {{ . }}{{ end }}{{ if gt (len .Alerts) 1 }} · {{ len .Alerts }} alerts{{ end }}</i>
+{{ template "telegram.sm.fern" . }}
 {{ with .Alerts.Firing }}
 {{ range . }}• {{ .Annotations.summary }}
    <i>{{ if .Labels.event_id }}at{{ else }}since{{ end }} {{ template "telegram.sm.time" .StartsAt }}</i>
@@ -22,4 +43,5 @@
    <i>{{ template "telegram.sm.time" .StartsAt }} → {{ template "telegram.sm.time" .EndsAt }}</i>
 {{ end }}{{ end }}
 📖 <a href="{{ (index .Alerts 0).Annotations.runbook_url }}">Runbook</a>
+— Fern 🌸
 {{- end }}

@@ -35,6 +35,7 @@ def test_ssh_login_pages(stack: Path):
     text = text_of(message)
     assert text.startswith("🔴 <b>PAGE</b> · <b>SSH Login</b>\n<i>e2e-host · user deploy</i>")
     assert '📖 <a href="https://example.org/runbooks/ssh-login.md">Runbook</a>' in text
+    assert text.endswith("— Fern 🌸")
 
 
 def test_login_from_known_network_is_silent(stack: Path):

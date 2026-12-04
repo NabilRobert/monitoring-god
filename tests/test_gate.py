@@ -166,11 +166,20 @@ class SentMessages(Telegram):
         return len(self.sent)
 
 
-def test_the_login_message_links_to_the_page(tmp_path: Path) -> None:
+def test_the_login_message_links_to_the_page_and_is_signed(tmp_path: Path) -> None:
     tg = SentMessages(tmp_path)
     TelegramDelivery(tg, settings(tmp_path)).send_login("user", "pass", T0)
     assert "<code>user</code>" in tg.sent[0] and "<code>pass</code>" in tg.sent[0]
     assert "https://monitor.example.org" in tg.sent[0]
+    assert tg.sent[0].endswith("— Fern 🌸")
+
+
+def test_the_sign_in_note_says_how_to_lock_others_out(tmp_path: Path) -> None:
+    tg = SentMessages(tmp_path)
+    TelegramDelivery(tg, settings(tmp_path)).signed_in("203.0.113.7", "<b>site</b>")
+    assert "&lt;b&gt;site&lt;/b&gt; from 203.0.113.7" in tg.sent[0]
+    assert "python -m gate rotate" in tg.sent[0]
+    assert tg.sent[0].endswith("— Fern 🌸")
 
 
 # Signing in
