@@ -83,6 +83,26 @@ covers the outage.
 runs for slice 1, instead of node_exporter plus a hand-written script;
 that kept the whole always-on stack at **368 MB** of memory caps.
 
+## The dashboard, behind a daily login
+
+```
+ VictoriaMetrics, Alertmanager ─┐
+ host collector (cron, JSON) ───┼─► dashboard ◄── Caddy ◄── phone or PC
+ Alertmanager webhook ──────────┘   (Vue page,      │
+   (a copy of each Telegram message) 30-day feed)   └── forward_auth ─► gate ─► Telegram
+                                                        (new username and password every morning)
+```
+
+One page for phone and desktop: what is firing, each app's probes, response
+time and error budget, the host, every container grouped by compose project,
+systemd units, the stack's own health, and a searchable copy of every
+Telegram message. The gate puts it (and any other site that imports one
+Caddy snippet) behind a username and password that change every morning
+and arrive in the Telegram chat. Python standard library on the server, a
+Vue 3 and TypeScript page built in the image. Decisions in
+[ADR-014](docs/adr/0014-dashboard-and-gate.md), steps in
+[docs/runbook-dashboard.md](docs/runbook-dashboard.md).
+
 ## Tested
 
 | Check | What it proves |
@@ -139,7 +159,9 @@ uv run pytest -m e2e e2e/                                # Docker, about 12 minu
 | `deploy/vmalert/` | Uptime, host, SLO and version alert rules, with unit tests |
 | `deploy/victoriametrics/`, `deploy/blackbox/`, `deploy/targets/` | What is scraped and probed (the real targets stay on the server) |
 | `deploy/alertmanager/` | Routing, receivers, the inhibit rule and the Telegram message template |
-| `deploy/compose.yaml`, `deploy/.env.example` | The stack and its settings |
+| `deploy/compose.yaml`, `deploy/.env.example` | The stack and its settings; `front-network.yaml` joins the dashboard and gate to the front Caddy |
+| `dashboard/` | The dashboard: Python server (`server.py`, `state.py`, `feed.py`), the host collector (`collect_host.py`), and the Vue page (`web/`) |
+| `gate/` | The daily-rotating login, for Caddy's forward_auth |
 | `e2e/` | The Docker tests and the Telegram stand-in |
 | `tests/` | Quick checks that need no Docker (runbook coverage) |
 | `docs/guide.md` | How it works, step by step, with a glossary: start here |

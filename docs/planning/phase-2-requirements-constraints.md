@@ -92,6 +92,9 @@ the first slice (security alerts) now; the rest in slices (see
   most 256 MB more. Idle and busy memory are measured and published.
 - **NF2. Loopback only:** no monitoring UI or API is published on a
   public interface. Arthur reaches them through an SSH tunnel.
+  *Changed 2026-12-04 by [ADR-014](../adr/0014-dashboard-and-gate.md):* the
+  dashboard is published through the front Caddy, behind a login that
+  changes daily. The rest (vmui, Alertmanager's API) stays loopback only.
 - **NF3. Least privilege:** containers run non-root where the image
   allows, with a read-only filesystem and `cap_drop: ALL`. The security
   watcher mounts the auth log read-only and needs no capabilities.
