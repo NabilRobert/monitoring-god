@@ -25,6 +25,15 @@ def _ratio(part: float, whole: float) -> float | None:
     return part / whole if whole else None
 
 
+def _every_step(
+    points: list[tuple[float, float]], now: float, step_s: int, n: int
+) -> list[list[float]]:
+    """One bar per step, the last ending now. VictoriaMetrics leaves out the
+    steps that had no data, so they come back as zero bars."""
+    by_step = {round((now - t) / step_s): v for t, v in points}
+    return [[now - k * step_s, round(by_step.get(k, 0))] for k in range(n - 1, -1, -1)]
+
+
 def build(vm: VictoriaMetrics, range_name: str, now: float) -> dict[str, Any]:
     window_s, step_s = RANGES.get(range_name, RANGES["7d"])
     w = f"[{window_s}s]"
@@ -69,7 +78,7 @@ def build(vm: VictoriaMetrics, range_name: str, now: float) -> dict[str, Any]:
             "p95_s": p95.get(site),
             "bytes": round(sent.get(site, 0)),
             "scanner_hits": round(scanners.get(site, 0)),
-            "bars": [[t, round(v)] for t, v in bars.get(site, [])],
+            "bars": _every_step(bars.get(site, []), now, step_s, n_bars),
         }
         for site in sorted(
             (s for s in requests if s), key=lambda s: (-views.get(s, 0), -requests[s], s)

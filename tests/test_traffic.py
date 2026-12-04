@@ -92,6 +92,27 @@ def test_a_day_has_hourly_bars() -> None:
     assert any("[86400s]" in q for q in vm.queries)
 
 
+def test_steps_without_data_are_zero_bars_so_a_new_site_still_has_a_full_chart() -> None:
+    class OnlyNow(TrafficVM):
+        def series(
+            self, query: str, *, hours: float = 24, step_s: int = 600, now: float | None = None
+        ) -> list[tuple[Labels, list[tuple[float, float]]]]:
+            return [({"site": SITE}, [(NOW, 3.0)])]
+
+    bars: list[list[Any]] = traffic.build(OnlyNow(busy_vm().answers), "24h", NOW)["sites"][0][
+        "bars"
+    ]
+    assert len(bars) == 24
+    assert bars[-1] == [NOW, 3] and bars[0] == [NOW - 23 * 3600, 0]
+    assert sum(b[1] for b in bars) == 3
+
+
+def test_a_site_with_requests_but_no_page_views_has_zero_bars() -> None:
+    t = traffic.build(busy_vm(), "7d", NOW)
+    other = t["sites"][1]  # the fake's view series answers only SITE
+    assert [b[1] for b in other["bars"]] == [0] * 7
+
+
 def test_top_pages_and_countries_are_sorted_and_skip_nothing_counts() -> None:
     t = traffic.build(busy_vm(), "30d", NOW)
     assert [p["path"] for p in t["top_pages"]] == ["/", "/projects"]
