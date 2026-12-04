@@ -286,6 +286,9 @@ def test_a_cross_site_post_is_refused(server: tuple[str, int], recorder: Recorde
         "Content-Type": "application/x-www-form-urlencoded",
     }
     assert request(server, "POST", "/_gate/login", headers, form).status == 403
+    # What a browser sends when the page's referrer policy hides the origin.
+    headers["Origin"] = "null"
+    assert request(server, "POST", "/_gate/login", headers, form).status == 403
 
 
 def test_the_login_page_escapes_what_it_echoes(server: tuple[str, int]) -> None:
@@ -301,3 +304,5 @@ def test_every_answer_carries_the_security_headers(server: tuple[str, int]) -> N
     assert resp.getheader("X-Frame-Options") == "DENY"
     assert "frame-ancestors 'none'" in (resp.getheader("Content-Security-Policy") or "")
     assert resp.getheader("Cache-Control") == "no-store"
+    # Anything stricter makes browsers post "Origin: null", which is refused.
+    assert resp.getheader("Referrer-Policy") == "same-origin"

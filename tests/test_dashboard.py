@@ -449,6 +449,14 @@ def test_the_page_needs_the_gate(servers: tuple[int, int, App]) -> None:
     assert call(ui, "GET", "/healthz").status == 200
 
 
+def test_the_page_lets_sign_out_pass_the_gate(servers: tuple[int, int, App]) -> None:
+    # Sign out posts from this page to the gate, which refuses "Origin: null":
+    # what browsers send under a stricter referrer policy.
+    ui, _, _ = servers
+    resp = call(ui, "GET", "/", cookie="gate=ok")
+    assert resp.getheader("Referrer-Policy") == "same-origin"
+
+
 def test_only_built_files_are_served(servers: tuple[int, int, App]) -> None:
     ui, _, _ = servers
     for path in ("/../server.py", "/static/../server.py", "/assets/x.js", "/etc/passwd"):
