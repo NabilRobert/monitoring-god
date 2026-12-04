@@ -11,6 +11,22 @@
 # -external.label flag. Unit tests: deploy/vmalert/tests/.
 
 groups:
+  # Fern's heartbeat (ADR-015). Always firing, so Alertmanager passes it to
+  # an outside check every minute; when the beats stop, that check messages
+  # Arthur. It stops if the server, Docker, VictoriaMetrics, vmalert or
+  # Alertmanager does: everything that would otherwise fail in silence.
+  # Routed to the outside check only, never to Telegram or the feed.
+  - name: heartbeat
+    interval: 30s
+    rules:
+      - alert: FernHeartbeat
+        expr: vector(1)
+        labels:
+          severity: heartbeat
+        annotations:
+          summary: "Fern is alive: this alert always fires, and its silence is the alarm"
+          runbook_url: https://github.com/NabilRobert/systems-monitoring/blob/main/docs/runbooks/fern-heartbeat.md
+
   - name: apps
     interval: 30s
     rules:

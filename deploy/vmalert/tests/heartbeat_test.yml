@@ -1,0 +1,26 @@
+# Unit test for Fern's heartbeat in ../rules.yml (ADR-015): it fires from
+# the first evaluation, with no input at all, and keeps firing. Run with
+# the other rule tests (e2e/test_vmalert_rules.py).
+
+rule_files:
+  - ../rules.yml
+evaluation_interval: 30s
+
+tests:
+  - interval: 30s
+    input_series: []
+    alert_rule_test:
+      - eval_time: 0s
+        alertname: FernHeartbeat
+        exp_alerts:
+          - exp_labels: {severity: heartbeat}
+            exp_annotations:
+              summary: "Fern is alive: this alert always fires, and its silence is the alarm"
+              runbook_url: https://github.com/NabilRobert/systems-monitoring/blob/main/docs/runbooks/fern-heartbeat.md
+      - eval_time: 30m
+        alertname: FernHeartbeat
+        exp_alerts:
+          - exp_labels: {severity: heartbeat}
+            exp_annotations:
+              summary: "Fern is alive: this alert always fires, and its silence is the alarm"
+              runbook_url: https://github.com/NabilRobert/systems-monitoring/blob/main/docs/runbooks/fern-heartbeat.md

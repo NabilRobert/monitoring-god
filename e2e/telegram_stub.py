@@ -2,7 +2,9 @@
 
 Alertmanager's Telegram receiver is pointed at this server (its `api_url`).
 Each sendMessage call is appended to /out/messages.jsonl with the time it
-arrived, and answered the way Telegram answers.
+arrived, and answered the way Telegram answers. It also plays the outside
+heartbeat check (ADR-015): each POST to /heartbeat is appended to
+/out/heartbeats.jsonl.
 """
 
 import json
@@ -10,6 +12,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 OUT = "/out/messages.jsonl"
+HEARTBEATS = "/out/heartbeats.jsonl"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -17,6 +20,14 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", 0))
         raw = self.rfile.read(length)
         method = self.path.rsplit("/", 1)[-1]
+        if self.path == "/heartbeat":
+            with open(HEARTBEATS, "a") as f:
+                f.write(json.dumps({"received_at": time.time(), "length": length}) + "\n")
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"OK")
+            return
         try:
             body = json.loads(raw)
         except ValueError:

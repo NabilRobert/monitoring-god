@@ -22,6 +22,7 @@ def amtool(tmp_path: Path, *args: str) -> str:
     secrets.mkdir(exist_ok=True)
     (secrets / "telegram_bot_token").write_text("dummy\n")
     (secrets / "telegram_chat_id").write_text("1\n")
+    (secrets / "heartbeat_url").write_text("https://hc.example/ping\n")
     alertmanager = ROOT / "deploy" / "alertmanager"
     result = subprocess.run(
         [
@@ -51,6 +52,8 @@ def test_config_is_valid(tmp_path: Path):
         # States: stay firing while true, then resolve.
         ("alertname=NewListeningPort severity=page", "telegram-page"),
         ("alertname=SomethingLater severity=ticket", "telegram-ticket"),
+        # Fern's heartbeat: only to the outside check.
+        ("alertname=FernHeartbeat severity=heartbeat", "heartbeat"),
         # Anything unlabelled still reaches Arthur, loudly.
         ("alertname=Unknown", "telegram-page"),
     ],

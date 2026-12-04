@@ -20,6 +20,8 @@ VECTOR_STALE_S = 120
 VERSION_CHECK_STALE_S = 3600
 CGROUP_ID = re.compile(r"docker-([0-9a-f]{64})\.scope")
 PROBE = 'job="probe"'
+# Fern's heartbeat (ADR-015) always fires: it's a check, not news.
+HEARTBEAT = "FernHeartbeat"
 
 
 @dataclass
@@ -161,8 +163,17 @@ def containers(
     return out
 
 
+def heartbeat_beats(alerts: list[dict[str, Any]] | None) -> bool:
+    """Alertmanager holds the heartbeat, unmuted, so it is passing it on. A
+    silence on it would set off the outside alarm, so a muted one is red."""
+    return any(a["labels"].get("alertname") == HEARTBEAT and not a["muted"] for a in alerts or [])
+
+
 def pipeline(
-    ctx: Context, host_data: dict[str, Any], host_report: dict[str, Any] | None, alerts_ok: bool
+    ctx: Context,
+    host_data: dict[str, Any],
+    host_report: dict[str, Any] | None,
+    alerts: list[dict[str, Any]] | None,
 ) -> list[dict[str, Any]]:
     vm_ok = "host" not in ctx.errors or "apps" not in ctx.errors
     metrics_age = host_data.get("metrics_age_s")
@@ -184,7 +195,12 @@ def pipeline(
         return {"name": name, "ok": ok, "detail": detail}
 
     return [
-        row("Alertmanager", alerts_ok, "delivers alerts to Telegram"),
+        row("Alertmanager", alerts is not None, "delivers alerts to Telegram"),
+        row(
+            "Heartbeat",
+            heartbeat_beats(alerts),
+            "tells the outside check Fern is alive, every minute",
+        ),
         row("VictoriaMetrics", vm_ok, "stores metrics for 30 days"),
         row(
             "vmalert",
@@ -250,17 +266,18 @@ def build(settings: Settings, vm: VictoriaMetrics, now: float | None = None) -> 
     host_data = _section(ctx, "host", lambda: host(ctx), {})
     usage = _section(ctx, "containers", lambda: container_usage(ctx), {})
     alerts = _section(ctx, "alerts", lambda: sources.active_alerts(settings.am_url), None)
+    news = [a for a in alerts or [] if a["labels"].get("alertname") != HEARTBEAT]
     conts = containers(report, usage)
-    firing = [a for a in alerts or [] if "event_id" not in a["labels"]]
+    firing = [a for a in news if "event_id" not in a["labels"]]
     firing.sort(key=lambda a: (a["labels"].get("severity") != "page", a["startsAt"]))
-    pipe = pipeline(ctx, host_data, report, alerts is not None)
+    pipe = pipeline(ctx, host_data, report, alerts)
     dashboard_notes = notes(conts, report)
     return {
         "generated_at": ctx.now,
         "host_label": settings.host_label,
         "overall": overall(firing, dashboard_notes, pipe),
         "firing": firing,
-        "events": [a for a in alerts or [] if "event_id" in a["labels"]],
+        "events": [a for a in news if "event_id" in a["labels"]],
         "notes": dashboard_notes,
         "apps": app_rows,
         "host": host_data,

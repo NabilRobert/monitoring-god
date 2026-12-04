@@ -39,5 +39,6 @@ def test_every_alert_rule_test_passes():
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
     # One "Unit Testing: <file>" line per test file: all must have run.
-    assert output.count("Unit Testing:") == 3, output
+    expected = len(list((VMALERT_DIR / "tests").glob("*_test.yml")))
+    assert output.count("Unit Testing:") == expected, output
     assert "SUCCESS" in output, output

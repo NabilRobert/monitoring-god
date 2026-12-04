@@ -17,6 +17,8 @@ def _prepare_inputs() -> None:
     (OUT / "messages").chmod(0o777)
     (OUT / "secrets" / "telegram_bot_token").write_text("123456:dummy-token-for-e2e\n")
     (OUT / "secrets" / "telegram_chat_id").write_text(f"{CHAT_ID}\n")
+    # The outside heartbeat check is played by the Telegram stand-in too.
+    (OUT / "secrets" / "heartbeat_url").write_text("http://telegram-stub:8080/heartbeat\n")
     # The production Alertmanager config, with only the Telegram address
     # pointed at the stand-in.
     production = (ROOT / "deploy" / "alertmanager" / "alertmanager.yml").read_text()

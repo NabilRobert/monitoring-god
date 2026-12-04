@@ -19,6 +19,7 @@ One per alert. Each alert's message links its runbook. A test
 | `MonitoringPipelineSilent` | page | [monitoring-pipeline-silent.md](monitoring-pipeline-silent.md) |
 | `AvailabilityFastBurn`, `AvailabilitySlowBurn`, `AvailabilityBudgetTrend` | page, page, ticket | [availability-budget.md](availability-budget.md) |
 | `LiveVersionBehind`, `LiveVersionUnknown`, `VersionCheckNotRunning` | ticket | [version-drift.md](version-drift.md) |
+| `FernHeartbeat` (always firing; its silence is the alarm) | to healthchecks.io only | [fern-heartbeat.md](fern-heartbeat.md) |
 
 **Page** buzzes the phone; **ticket** arrives silently. Every runbook
 follows the same order: what it means, is it expected, what to check,

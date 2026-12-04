@@ -240,9 +240,18 @@ def always_reachable(_url: str) -> bool:
     return True
 
 
+HEARTBEAT = {
+    "fingerprint": "hb",
+    "labels": {"alertname": "FernHeartbeat", "severity": "heartbeat"},
+    "startsAt": "",
+    "muted": False,
+}
+
+
 @pytest.fixture
 def quiet_stack(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    alerts: list[dict[str, Any]] = []
+    """Alertmanager with nothing firing but Fern's heartbeat, as when healthy."""
+    alerts: list[dict[str, Any]] = [dict(HEARTBEAT)]
 
     def active_alerts(_url: str) -> list[dict[str, Any]]:
         return alerts
@@ -284,6 +293,32 @@ def test_a_paging_alert_is_critical_and_an_event_is_not_firing(
     assert s["overall"] == "critical"
     assert [a["fingerprint"] for a in s["firing"]] == ["1"]
     assert [a["fingerprint"] for a in s["events"]] == ["2"]
+
+
+def test_the_heartbeat_is_a_check_not_an_alert(
+    tmp_path: Path, quiet_stack: list[dict[str, Any]]
+) -> None:
+    host_report(tmp_path)
+    s = state.build(settings(tmp_path), healthy_vm(), now=NOW)
+    assert s["firing"] == [] and s["events"] == []
+    beat = next(p for p in s["pipeline"] if p["name"] == "Heartbeat")
+    assert beat["ok"] and s["overall"] == "ok"
+
+
+@pytest.mark.parametrize("muted", [True, None])
+def test_a_muted_or_missing_heartbeat_is_red(
+    tmp_path: Path, quiet_stack: list[dict[str, Any]], muted: bool | None
+) -> None:
+    # Muted: someone silenced it, and the outside check will page soon.
+    # Missing: vmalert isn't sending it, and the same.
+    host_report(tmp_path)
+    if muted:
+        quiet_stack[0]["muted"] = True
+    else:
+        quiet_stack.clear()
+    s = state.build(settings(tmp_path), healthy_vm(), now=NOW)
+    beat = next(p for p in s["pipeline"] if p["name"] == "Heartbeat")
+    assert not beat["ok"] and s["overall"] == "critical"
 
 
 def test_a_silenced_page_does_not_make_it_critical(
