@@ -1,4 +1,4 @@
-import type { FeedFilters, FeedPage, State } from "./types";
+import type { FeedFilters, FeedPage, FeedRange, State, Traffic } from "./types";
 
 export class SignedOut extends Error {}
 
@@ -21,6 +21,8 @@ async function getJSON<T>(url: string): Promise<T> {
 }
 
 export const fetchState = () => getJSON<State>("/api/state");
+
+export const fetchTraffic = (range: FeedRange) => getJSON<Traffic>(`/api/traffic?range=${range}`);
 
 export function fetchFeed(filters: FeedFilters, before?: number): Promise<FeedPage> {
   const params = new URLSearchParams({ range: filters.range, kind: filters.kind, q: filters.q.trim() });

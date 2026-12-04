@@ -19,7 +19,7 @@ from importlib.resources.abc import Traversable
 from pathlib import Path
 from typing import Any, ClassVar
 
-from dashboard import feed, state
+from dashboard import feed, state, traffic
 from dashboard.config import Settings
 from dashboard.sources import VictoriaMetrics
 from dashboard.store import Store
@@ -36,6 +36,8 @@ CONTENT_TYPES = {
 }
 MAX_HOOK_BODY = 1 << 20
 STATE_CACHE_S = 20
+# Traffic counts move by the minute; each range is cached on its own.
+TRAFFIC_CACHE_S = 60
 GATE_CACHE_S = 30
 PAGE_SIZE = 50
 RANGES = {"24h": 1, "7d": 7, "30d": 30}
@@ -95,6 +97,8 @@ class App:
         self.gate = GateCheck(settings.gate_verify_url)
         self._state: tuple[float, bytes] = (0.0, b"")
         self._state_lock = threading.Lock()
+        self._traffic: dict[str, tuple[float, bytes]] = {}
+        self._traffic_lock = threading.Lock()
 
     def state_json(self) -> bytes:
         with self._state_lock:
@@ -102,6 +106,16 @@ class App:
             if time.time() - at > STATE_CACHE_S or not body:
                 body = json.dumps(state.build(self.settings, self.vm)).encode()
                 self._state = (time.time(), body)
+            return body
+
+    def traffic_json(self, range_name: str) -> bytes:
+        range_name = range_name if range_name in traffic.RANGES else "7d"
+        with self._traffic_lock:
+            at, body = self._traffic.get(range_name, (0.0, b""))
+            if time.time() - at > TRAFFIC_CACHE_S or not body:
+                now = time.time()
+                body = json.dumps(traffic.build_or_error(self.vm, range_name, now)).encode()
+                self._traffic[range_name] = (now, body)
             return body
 
     def feed_json(self, params: dict[str, str], now: float | None = None) -> bytes:
@@ -206,6 +220,11 @@ class UIHandler(Handler):
             return self._send(200, body, ctype, {"Cache-Control": cache})
         if url.path == "/api/state":
             return self._send(200, self.app.state_json(), "application/json")
+        if url.path == "/api/traffic":
+            params = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+            return self._send(
+                200, self.app.traffic_json(params.get("range", "")), "application/json"
+            )
         if url.path == "/api/feed":
             params = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
             return self._send(200, self.app.feed_json(params), "application/json")

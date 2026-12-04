@@ -12,8 +12,10 @@ from e2e.stack import CHAT_ID, OUT, ROOT, TCP_BASE, compose, line, messages, wri
 def _prepare_inputs() -> None:
     if OUT.exists():
         shutil.rmtree(OUT)
-    for sub in ("log", "net", "messages", "secrets"):
+    for sub in ("log", "net", "messages", "secrets", "caddy/logs"):
         (OUT / sub).mkdir(parents=True)
+    # Present before Vector starts, as on the server, so it tails from here.
+    (OUT / "caddy" / "logs" / "access.log").write_text("")
     (OUT / "messages").chmod(0o777)
     (OUT / "secrets" / "telegram_bot_token").write_text("123456:dummy-token-for-e2e\n")
     (OUT / "secrets" / "telegram_chat_id").write_text(f"{CHAT_ID}\n")

@@ -10,6 +10,7 @@ import PipelineChecks from "./components/PipelineChecks.vue";
 import ServerCard from "./components/ServerCard.vue";
 import ServiceChips from "./components/ServiceChips.vue";
 import StatTiles from "./components/StatTiles.vue";
+import TrafficSection from "./components/TrafficSection.vue";
 import TooltipLayer from "./components/ui/TooltipLayer.vue";
 import { useDashboardState } from "./composables/useDashboardState";
 import { useNow } from "./composables/useNow";
@@ -50,6 +51,7 @@ onUnmounted(() => window.removeEventListener("scroll", hideTooltip));
       </section>
       <template v-if="state">
         <AppsList id="apps" :apps="state.apps" :error="state.errors.apps" />
+        <TrafficSection id="traffic" />
         <section id="server" class="block" aria-labelledby="server-title">
           <ServerCard :state="state" />
           <ContainerGroups :containers="state.containers" />

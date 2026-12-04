@@ -10,6 +10,7 @@ const themeLabel = computed(() => `Theme: ${{ auto: "automatic", light: "light",
 const sections = [
   { href: "#now", label: "Now" },
   { href: "#apps", label: "Apps" },
+  { href: "#traffic", label: "Traffic" },
   { href: "#server", label: "Server" },
   { href: "#feed", label: "Alerts feed" },
 ];

@@ -40,6 +40,7 @@ services:
       - --config=/etc/vector/security.yaml
       - --config=/etc/vector/host-metrics.yaml
       - --config=/etc/vector/version-drift.yaml
+      - --config=/etc/vector/traffic.yaml
     user: "65534:65534"
     group_add: ["${AUTH_LOG_GID:-4}"]
     # Read-only views of the host: its logs, and its /proc and /sys. The
@@ -66,8 +67,10 @@ services:
     # Measured: 66 MiB idle with security rules only; 74-79 MiB steady with
     # host metrics too, peaking at 95 MiB while 200 failed logins arrived at
     # once (end-to-end test). 96 MB was too tight. With the version check:
-    # peak 107 MiB, and it stays near that after the burst.
-    mem_limit: 128m
+    # peak 107 MiB, and it stays near that after the burst. The traffic
+    # counts (ADR-015) add a dedupe cache of up to 50,000 visitor keys and
+    # a few hundred series: 64 MB more.
+    mem_limit: 192m
     pids_limit: 64
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8686/health"]

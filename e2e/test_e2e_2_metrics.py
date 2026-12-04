@@ -1,12 +1,22 @@
 """End to end: probes and host metrics → VictoriaMetrics → vmalert →
 Alertmanager → the Telegram stand-in. Needs Docker."""
 
+import json
 import time
 from pathlib import Path
+from typing import cast
 
 import pytest
 
-from e2e.stack import compose, query_metrics, record_latency, text_of, wait_for, wait_for_metric
+from e2e.stack import (
+    OUT,
+    compose,
+    query_metrics,
+    record_latency,
+    text_of,
+    wait_for,
+    wait_for_metric,
+)
 
 pytestmark = pytest.mark.e2e
 
@@ -60,8 +70,71 @@ def test_app_down_pages_then_resolves(stack: Path):
     compose("stop", "demo-app")
     stopped_at = time.time()
     # 3 minutes of failed probes, plus scrape, evaluation and grouping.
-    message = wait_for("🔴 <b>PAGE</b> · <b>App Down</b>\n<i>e2e-host · demo-app</i>", timeout=360)
+    message = wait_for("🔴 <b>App Down</b> · urgent\n📍 e2e-host · demo-app", timeout=360)
     assert "demo-app is down: every probe of http://demo-app:8080/health failed" in text_of(message)
     record_latency("AppDown after stopping the app", float(message["received_at"]) - stopped_at)  # pyright: ignore[reportArgumentType]
     compose("start", "demo-app")
-    wait_for("✅ <b>RESOLVED</b> · <b>App Down</b>", timeout=240)
+    wait_for("✅ <b>App Down</b> · fixed", timeout=240)
+
+
+def value_of(result: list[dict[str, object]]) -> str:
+    """The value of an instant query's first row, as VictoriaMetrics prints it."""
+    sample = result[0]["value"]
+    assert isinstance(sample, list)
+    return str(cast(list[object], sample)[1])
+
+
+def caddy_request(uri: str, ua: str, ip: str, status: int = 200, ctype: str = "text/html") -> str:
+    """One line of the front Caddy's JSON access log."""
+    return json.dumps(
+        {
+            "ts": time.time(),
+            "logger": "http.log.access.log0",
+            "msg": "handled request",
+            "request": {
+                "client_ip": "172.70.1.2",
+                "method": "GET",
+                "host": "demo.example",
+                "uri": uri,
+                "headers": {
+                    "User-Agent": [ua],
+                    "Accept": ["text/html"],
+                    "Cf-Ipcountry": ["ID"],
+                    "Cf-Connecting-Ip": [ip],
+                },
+            },
+            "duration": 0.02,
+            "size": 1000,
+            "status": status,
+            "resp_headers": {"Content-Type": [ctype]},
+        }
+    )
+
+
+def test_traffic_from_the_caddy_log_is_counted(stack: Path):
+    browser = "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0"
+    lines = [
+        caddy_request("/", browser, "203.0.113.1"),
+        caddy_request("/about?ref=x", browser, "203.0.113.1"),  # same visitor
+        caddy_request("/", browser, "203.0.113.2"),  # a second visitor
+        caddy_request("/app.js", browser, "203.0.113.2", ctype="application/javascript"),
+        caddy_request("/", "Googlebot/2.1", "198.51.100.5"),
+        caddy_request("/wp-login.php", "Mozilla/5.0", "198.51.100.6", status=404),
+    ]
+    with (OUT / "caddy" / "logs" / "access.log").open("a") as f:
+        f.write("".join(f"{line}\n" for line in lines))
+
+    site = 'site="demo.example"'
+    views = wait_for_metric(f"sum(fern_http_page_views_total{{{site}}})")
+    assert value_of(views) == "3"
+    wait_for_metric(f'fern_http_page_views_total{{{site},path="/about"}}')
+    visitors = wait_for_metric(f"sum(fern_http_visitors_total{{{site}}})")
+    assert value_of(visitors) == "2"
+    bots = wait_for_metric(f'sum(fern_http_requests_total{{{site},agent="bot"}})')
+    assert value_of(bots) == "1"
+    wait_for_metric(f"fern_http_scanner_requests_total{{{site}}}")
+    wait_for_metric(f'fern_http_page_views_by_country_total{{{site},country="ID"}}')
+    # Only counts leave Vector: no address in any label (path is the only
+    # free-text one; the dots in the pattern match any character, which is
+    # stricter still).
+    assert query_metrics('count({__name__=~"fern_.+", path=~".*203.0.113.*"})') == []

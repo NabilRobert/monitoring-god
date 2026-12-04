@@ -134,3 +134,41 @@ export interface FeedFilters {
   kind: FeedKind;
   q: string;
 }
+
+/** /api/traffic: the front Caddy's requests, counted per site (ADR-015). */
+export interface TrafficSite {
+  site: string;
+  /** Pages people opened in the range: not bots, not probes. */
+  views: number;
+  visitors_per_day: number;
+  requests: number;
+  error_ratio: number | null;
+  bot_ratio: number | null;
+  p95_s: number | null;
+  bytes: number;
+  scanner_hits: number;
+  /** Page views per step (an hour, or a day), the last ending now. */
+  bars: Point[];
+}
+
+export interface TrafficPage {
+  site: string;
+  path: string;
+  views: number;
+}
+
+export interface TrafficCountry {
+  country: string;
+  views: number;
+}
+
+export interface Traffic {
+  range: FeedRange;
+  window_s?: number;
+  step_s?: number;
+  sites: TrafficSite[];
+  top_pages: TrafficPage[];
+  countries: TrafficCountry[];
+  last_request_age_s?: number | null;
+  error?: string;
+}

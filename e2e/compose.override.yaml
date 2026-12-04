@@ -46,6 +46,8 @@ services:
       - ../e2e/targets:/etc/vector-targets:ro
       - ../e2e/out/log:/host/log:ro
       - ../e2e/out/net:/fake/net:ro
+      # A stand-in for the front Caddy's access log (ADR-015).
+      - ../e2e/out/caddy:/caddy:ro
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
     environment:

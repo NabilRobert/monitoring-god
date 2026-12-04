@@ -1,5 +1,6 @@
 # Vector's global settings. The pipelines are in security.yaml (slice 1),
-# host-metrics.yaml (slice 3) and version-drift.yaml; compose loads all four.
+# host-metrics.yaml (slice 3), version-drift.yaml and traffic.yaml; compose
+# loads all five.
 
 data_dir: /var/lib/vector
 

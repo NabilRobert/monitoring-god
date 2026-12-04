@@ -16,7 +16,13 @@ assert _image is not None, "deploy/compose.yaml has no timberio/vector image lin
 VECTOR_IMAGE: str = _image.group(1)
 
 # The pipelines as compose loads them, then every test file.
-CONFIG_NAMES = ("vector.yaml", "security.yaml", "host-metrics.yaml", "version-drift.yaml")
+CONFIG_NAMES = (
+    "vector.yaml",
+    "security.yaml",
+    "host-metrics.yaml",
+    "version-drift.yaml",
+    "traffic.yaml",
+)
 CONFIGS = [f"/etc/vector/{name}" for name in CONFIG_NAMES]
 TEST_FILES = [
     f"/etc/vector/tests/{path.name}" for path in sorted((VECTOR_DIR / "tests").glob("*.yaml"))

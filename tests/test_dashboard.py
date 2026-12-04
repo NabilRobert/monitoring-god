@@ -492,6 +492,18 @@ def test_the_page_lets_sign_out_pass_the_gate(servers: tuple[int, int, App]) -> 
     assert resp.getheader("Referrer-Policy") == "same-origin"
 
 
+def test_traffic_needs_the_gate_and_answers_json(servers: tuple[int, int, App]) -> None:
+    ui, _, _ = servers
+    assert call(ui, "GET", "/api/traffic?range=24h").status == 401
+    conn = http.client.HTTPConnection("127.0.0.1", ui, timeout=5)
+    conn.request("GET", "/api/traffic?range=24h", headers={"Cookie": "gate=ok"})
+    resp = conn.getresponse()
+    body = json.loads(resp.read())
+    assert resp.status == 200
+    # No VictoriaMetrics in this test: the section says so instead of failing.
+    assert body["range"] == "24h" and body["sites"] == [] and "error" in body
+
+
 def test_only_built_files_are_served(servers: tuple[int, int, App]) -> None:
     ui, _, _ = servers
     for path in ("/../server.py", "/static/../server.py", "/assets/x.js", "/etc/passwd"):

@@ -1,0 +1,199 @@
+# Traffic (ADR-015): every request the front Caddy serves, from its JSON
+# access log, counted per site. Only counts leave this file: no address,
+# no full URL. Loaded with vector.yaml; the metrics go out through
+# host-metrics.yaml's sink.
+#
+# The log is in the front Caddy's config volume, mounted read-only at
+# /caddy by deploy/front-network.yaml. Without that overlay (e2e, a fresh
+# install) the file never appears and this pipeline stays idle.
+
+sources:
+  caddy_access:
+    type: file
+    include: ["/caddy/logs/access.log"]
+    # Checkpoints are on a tmpfs: after a restart, start at the end rather
+    # than count the whole log again.
+    read_from: end
+
+transforms:
+  # One request -> its site, status class, kind (page, asset, other) and
+  # agent (human, bot, probe). Fields that only some requests count toward
+  # (view_path, page_duration) are set only for those, and each is counted
+  # by its own log_to_metric below: one missing field makes log_to_metric
+  # drop the whole event, every metric in it included.
+  traffic_parse:
+    type: remap
+    inputs: [caddy_access]
+    drop_on_error: true
+    drop_on_abort: true
+    source: |
+      r = parse_json(string!(.message)) ?? null
+      if !is_object(r) { abort }
+      site = downcase(string(r.request.host) ?? "")
+      site = replace(site, r':\d+$', "")
+      if site == "" { abort }
+      method = string(r.request.method) ?? ""
+      status = to_int(r.status) ?? 0
+      path = string(split(string(r.request.uri) ?? "/", "?")[0]) ?? "/"
+      ua = string(r.request.headers."User-Agent"[0]) ?? ""
+      content_type = downcase(string(r.resp_headers."Content-Type"[0]) ?? "")
+      accept = string(r.request.headers.Accept[0]) ?? ""
+
+      # The checks from this server (blackbox, the version check) and any
+      # known uptime robot are probes: not visitors, not bots to worry about.
+      agent = "human"
+      if match(ua, r'(?i)blackbox|^vector/|healthchecks|uptimerobot|uptime-kuma') {
+        agent = "probe"
+      } else if ua == "" || match(ua, r'(?i)bot|crawl|spider|slurp|curl|wget|python|go-http|java/|okhttp|headless|scrapy|httpclient|axios|node-fetch|libwww|facebookexternalhit|preview|monitor|scan|zgrab|masscan|nmap') {
+        agent = "bot"
+      }
+
+      # A page is an HTML document someone opened; a revisit the browser
+      # already had (304) counts too. Scripts, images and the API don't.
+      html_ok = status >= 200 && status < 300 && starts_with(content_type, "text/html")
+      revisit = status == 304 && contains(accept, "text/html")
+      is_page = method == "GET" && (html_ok || revisit)
+      kind = "other"
+      if is_page {
+        kind = "page"
+      } else if method == "GET" && status >= 200 && status < 400 {
+        kind = "asset"
+      }
+
+      . = {
+        "site": site,
+        "class": slice(to_string(status), 0, 1) ?? "0",
+        "kind": kind,
+        "agent": agent,
+        "size": to_int(r.size) ?? 0,
+      }
+      .class = .class + "xx"
+
+      # Probing for things that aren't there: PHP, dotfiles, admin panels.
+      # Always set (0 or 1): counted by value, on every request.
+      .scanner_hit = if match(path, r'(?i)\.(php|aspx?|jsp|cgi|env|sql|bak|ini)(/|$)|/\.(git|env|aws|ssh)|/wp-|phpmyadmin|xmlrpc|/cgi-bin/|/actuator') { 1 } else { 0 }
+
+      if kind == "page" {
+        .page_duration = to_float(r.duration) ?? 0.0
+      }
+
+      if kind == "page" && agent == "human" {
+        # Ids in a path would make every page its own series: fold them.
+        p = replace(path, r'/[0-9]+(/|$)', "/:n$1")
+        p = replace(p, r'/[0-9]+(/|$)', "/:n$1")
+        p = replace(p, r'/[0-9a-fA-F-]{16,}(/|$)', "/:id$1")
+        if length(p) > 1 { p = replace(p, r'/+$', "") }
+        if length(p) > 80 { p = (slice(p, 0, 80) ?? p) + "…" }
+        if p == "" { p = "/" }
+        .view_path = p
+        country = upcase(string(r.request.headers."Cf-Ipcountry"[0]) ?? "")
+        .view_country = if match(country, r'^[A-Z]{2}$') && country != "XX" && country != "T1" { country } else { "??" }
+
+        # One visitor = one address and browser, per WIB day, per site. The
+        # key is hashed and lives only in the dedupe cache below.
+        ip = string(r.request.headers."Cf-Connecting-Ip"[0]) ?? string(r.request.client_ip) ?? string(r.request.remote_ip) ?? ""
+        day = format_timestamp!(now(), "%Y-%m-%d", timezone: "Asia/Jakarta")
+        .visitor = slice(sha2(day + "|" + site + "|" + ip + "|" + ua), 0, 32) ?? ""
+      }
+
+  # Every request has these fields.
+  traffic_metrics:
+    type: log_to_metric
+    inputs: [traffic_parse]
+    metrics:
+      - type: counter
+        field: site
+        namespace: fern
+        name: http_requests_total
+        tags:
+          site: "{{ site }}"
+          class: "{{ class }}"
+          kind: "{{ kind }}"
+          agent: "{{ agent }}"
+      - type: counter
+        field: size
+        increment_by_value: true
+        namespace: fern
+        name: http_response_bytes_total
+        tags:
+          site: "{{ site }}"
+      - type: counter
+        field: scanner_hit
+        increment_by_value: true
+        namespace: fern
+        name: http_scanner_requests_total
+        tags:
+          site: "{{ site }}"
+
+  # Pages, by anyone: how long the server took.
+  traffic_pages:
+    type: filter
+    inputs: [traffic_parse]
+    condition: exists(.page_duration)
+
+  traffic_page_metrics:
+    type: log_to_metric
+    inputs: [traffic_pages]
+    metrics:
+      - type: histogram
+        field: page_duration
+        namespace: fern
+        name: http_page_duration_seconds
+        tags:
+          site: "{{ site }}"
+
+  # The first page view of each visitor key; the cache holds a day's
+  # visitors many times over (a key is about 100 bytes).
+  # Pages people opened: views by path and by country, and visitors.
+  traffic_page_views:
+    type: filter
+    inputs: [traffic_parse]
+    condition: exists(.visitor)
+
+  traffic_view_metrics:
+    type: log_to_metric
+    inputs: [traffic_page_views]
+    metrics:
+      - type: counter
+        field: view_path
+        namespace: fern
+        name: http_page_views_total
+        tags:
+          site: "{{ site }}"
+          path: "{{ view_path }}"
+      - type: counter
+        field: view_country
+        namespace: fern
+        name: http_page_views_by_country_total
+        tags:
+          site: "{{ site }}"
+          country: "{{ view_country }}"
+
+  traffic_first_visits:
+    type: dedupe
+    inputs: [traffic_page_views]
+    fields:
+      match: [visitor]
+    cache:
+      num_events: 50000
+
+  traffic_visitor_metrics:
+    type: log_to_metric
+    inputs: [traffic_first_visits]
+    metrics:
+      - type: counter
+        field: visitor
+        namespace: fern
+        name: http_visitors_total
+        tags:
+          site: "{{ site }}"
+
+  # A scanner hitting a site that answers every path (a single-page app)
+  # could still mint a path per request: past 500 values of a label, the
+  # label is dropped and the count still lands, on the site alone.
+  traffic_limited:
+    type: tag_cardinality_limit
+    inputs: [traffic_metrics, traffic_page_metrics, traffic_view_metrics, traffic_visitor_metrics]
+    mode: exact
+    value_limit: 500
+    limit_exceeded_action: drop_tag

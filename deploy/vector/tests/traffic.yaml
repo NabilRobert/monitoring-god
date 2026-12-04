@@ -1,0 +1,282 @@
+# The traffic classification (../traffic.yaml), from raw Caddy access
+# log lines. The counts themselves are covered end to end in
+# e2e/test_e2e_2_metrics.py, since VRL can't read a metric's value.
+
+tests:
+  - name: a page a person opens is a human page view with its path and country
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/projects?ref=twitter\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 200, \"resp_headers\": {\"Content-Type\": [\"text/html; charset=utf-8\"]}}"
+    outputs:
+      - extract_from: traffic_parse
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.site, "nabilrobert.my.id")
+              assert_eq!(.kind, "page")
+              assert_eq!(.agent, "human")
+              assert_eq!(.class, "2xx")
+              assert_eq!(.view_path, "/projects")
+              assert_eq!(.view_country, "ID")
+              assert_eq!(.size, 5120)
+              assert!(exists(.page_duration))
+              assert_eq!(length!(.visitor), 32)
+              assert!(!exists(.message))
+              assert_eq!(.scanner_hit, 0)
+
+  - name: the site loses its port and its capitals
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"Arcade.NabilRobert.my.id:443\", \"uri\": \"/\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 200, \"resp_headers\": {\"Content-Type\": [\"text/html; charset=utf-8\"]}}"
+    outputs:
+      - extract_from: traffic_parse
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.site, "arcade.nabilrobert.my.id")
+
+  - name: a script or image is an asset, not a page view
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/assets/app.js\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 200, \"resp_headers\": {\"Content-Type\": [\"application/javascript\"]}}"
+    outputs:
+      - extract_from: traffic_parse
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.kind, "asset")
+              assert!(!exists(.view_path))
+              assert!(!exists(.visitor))
+              assert!(!exists(.page_duration))
+
+  - name: a revisit answered 304 still counts as a page view
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 304, \"resp_headers\": {}}"
+    outputs:
+      - extract_from: traffic_parse
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.kind, "page")
+              assert_eq!(.class, "3xx")
+              assert!(exists(.view_path))
+
+  - name: an error page is other, never a page view
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 502, \"resp_headers\": {\"Content-Type\": [\"text/html; charset=utf-8\"]}}"
+    outputs:
+      - extract_from: traffic_parse
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.kind, "other")
+              assert_eq!(.class, "5xx")
+              assert!(!exists(.view_path))
+
+  - name: a post is other
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"POST\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/_gate/login\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 303, \"resp_headers\": {}}"
+    outputs:
+      - extract_from: traffic_parse
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.kind, "other")
+
+  - name: a crawler's page is counted as a bot, not as a visitor
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 200, \"resp_headers\": {\"Content-Type\": [\"text/html; charset=utf-8\"]}}"
+    outputs:
+      - extract_from: traffic_parse
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.agent, "bot")
+              assert_eq!(.kind, "page")
+              assert!(!exists(.view_path))
+              assert!(!exists(.visitor))
+
+  - name: no user agent at all is a bot
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 200, \"resp_headers\": {\"Content-Type\": [\"text/html; charset=utf-8\"]}}"
+    outputs:
+      - extract_from: traffic_parse
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.agent, "bot")
+
+  - name: this server's own probes are probes
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Blackbox Exporter/0.27.0\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 200, \"resp_headers\": {\"Content-Type\": [\"text/html; charset=utf-8\"]}}"
+    outputs:
+      - extract_from: traffic_parse
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.agent, "probe")
+              assert!(!exists(.visitor))
+
+  - name: ids in a path are folded so each page is one series
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/orders/12345/items/9/\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 200, \"resp_headers\": {\"Content-Type\": [\"text/html; charset=utf-8\"]}}"
+    outputs:
+      - extract_from: traffic_parse
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.view_path, "/orders/:n/items/:n")
+
+  - name: a long hex id is folded too
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/share/3f2a9c1e8b7d4f60a1b2c3d4e5f60718\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 200, \"resp_headers\": {\"Content-Type\": [\"text/html; charset=utf-8\"]}}"
+    outputs:
+      - extract_from: traffic_parse
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.view_path, "/share/:id")
+
+  - name: the home page keeps its slash
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 200, \"resp_headers\": {\"Content-Type\": [\"text/html; charset=utf-8\"]}}"
+    outputs:
+      - extract_from: traffic_parse
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.view_path, "/")
+
+  - name: a very long path is cut
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 200, \"resp_headers\": {\"Content-Type\": [\"text/html; charset=utf-8\"]}}"
+    outputs:
+      - extract_from: traffic_parse
+        conditions:
+          - type: vrl
+            source: |
+              # 80 characters, then "…" (3 bytes)
+              assert_eq!(length!(.view_path), 83)
+              assert!(ends_with!(.view_path, "…"))
+
+  - name: probing for php files and dotfiles is counted as scanning
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/wp-login.php\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 404, \"resp_headers\": {\"Content-Type\": [\"text/html\"]}}"
+    outputs:
+      - extract_from: traffic_parse
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.scanner_hit, 1)
+              assert_eq!(.class, "4xx")
+
+  - name: a .env probe is scanning
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/.env\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 404, \"resp_headers\": {\"Content-Type\": [\"text/plain\"]}}"
+    outputs:
+      - extract_from: traffic_parse
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.scanner_hit, 1)
+
+  - name: a site with no cloudflare country gets question marks
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 200, \"resp_headers\": {\"Content-Type\": [\"text/html; charset=utf-8\"]}}"
+    outputs:
+      - extract_from: traffic_parse
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.view_country, "??")
+              assert_eq!(length!(.visitor), 32)
+
+  - name: cloudflare's tor and unknown countries are question marks
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15\"], \"Cf-Ipcountry\": [\"T1\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 200, \"resp_headers\": {\"Content-Type\": [\"text/html; charset=utf-8\"]}}"
+    outputs:
+      - extract_from: traffic_parse
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.view_country, "??")
+
+  - name: an unparseable line is dropped
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: 'not json'
+    no_outputs_from: [traffic_parse]
+
+  - name: a line with no host is dropped
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"\", \"uri\": \"/\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 200, \"resp_headers\": {\"Content-Type\": [\"text/html; charset=utf-8\"]}}"
+    no_outputs_from: [traffic_parse]
+
+  - name: a visitor's second page view is not a new visitor
+    inputs:
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/a\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 200, \"resp_headers\": {\"Content-Type\": [\"text/html; charset=utf-8\"]}}"
+      - insert_at: traffic_parse
+        type: log
+        log_fields:
+          message: "{\"level\": \"info\", \"ts\": 1796401234.5, \"logger\": \"http.log.access.log0\", \"msg\": \"handled request\", \"request\": {\"remote_ip\": \"172.70.1.2\", \"remote_port\": \"41234\", \"client_ip\": \"172.70.1.2\", \"proto\": \"HTTP/2.0\", \"method\": \"GET\", \"host\": \"nabilrobert.my.id\", \"uri\": \"/b\", \"headers\": {\"Accept\": [\"text/html,application/xhtml+xml\"], \"User-Agent\": [\"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15\"], \"Cf-Ipcountry\": [\"ID\"], \"Cf-Connecting-Ip\": [\"203.0.113.7\"]}}, \"bytes_read\": 0, \"user_id\": \"\", \"duration\": 0.012, \"size\": 5120, \"status\": 200, \"resp_headers\": {\"Content-Type\": [\"text/html; charset=utf-8\"]}}"
+    outputs:
+      - extract_from: traffic_first_visits
+        conditions:
+          - type: vrl
+            source: assert_eq!(.view_path, "/a")
