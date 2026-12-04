@@ -31,3 +31,11 @@ __pycache__/
 
 # Probe targets name real domains: kept on the server only
 deploy/targets/*.yml
+
+# The dashboard's Vue build and its packages (dashboard/web)
+dashboard/static/
+node_modules/
+
+# The host collector's report (dashboard/collect_host.py), server only
+deploy/state/*
+!deploy/state/.gitkeep

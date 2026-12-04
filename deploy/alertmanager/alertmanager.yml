@@ -9,6 +9,12 @@
 #
 # The bot token and chat ID are read from files in secrets/, which are
 # never committed (docs/runbook-deploy.md).
+#
+# Each receiver also sends to the dashboard's webhook, with the same
+# send_resolved as its Telegram config: same routing, grouping and timing,
+# so the dashboard's feed holds exactly the messages Telegram got (ADR-014).
+# Each integration is retried on its own: the dashboard being down never
+# holds back a Telegram message.
 
 global:
   # Also the lifetime of a one-shot event: events are sent without an end
@@ -58,16 +64,28 @@ receivers:
         message: '{{ template "telegram.sm.message" . }}'
         send_resolved: true
         disable_notifications: false
+    webhook_configs:
+      - &dashboard
+        url: http://dashboard:9095/alertmanager
+        send_resolved: true
   - name: telegram-ticket
     telegram_configs:
       - <<: *telegram
         disable_notifications: true
+    webhook_configs:
+      - *dashboard
   - name: telegram-page-event
     telegram_configs:
       - <<: *telegram
+        send_resolved: false
+    webhook_configs:
+      - <<: *dashboard
         send_resolved: false
   - name: telegram-ticket-event
     telegram_configs:
       - <<: *telegram
         send_resolved: false
         disable_notifications: true
+    webhook_configs:
+      - <<: *dashboard
+        send_resolved: false

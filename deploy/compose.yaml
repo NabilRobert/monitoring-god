@@ -1,9 +1,11 @@
-# The always-on monitoring stack, slice 1: security alerts.
+# The always-on monitoring stack.
 # Vector detects and collects host metrics (vector/); blackbox probes the
 # apps; VictoriaMetrics stores; vmalert evaluates the rules (vmalert/);
-# Alertmanager delivers everything to Telegram (alertmanager/).
+# Alertmanager delivers everything to Telegram (alertmanager/). The
+# dashboard shows it all on one page, behind the gate's daily login (ADR-014).
 # Run from this directory: `docker compose up -d` (docs/runbook-deploy.md).
-# Nothing here is reachable from outside the server.
+# Nothing here publishes a port beyond loopback; the dashboard and the gate
+# are reached only by the front Caddy, through front-network.yaml.
 name: systems-monitoring
 
 services:
@@ -149,6 +151,63 @@ services:
       retries: 3
     restart: unless-stopped
 
+  gate:
+    # The login in front of the dashboard, and of any other site that
+    # imports the Caddy snippet: a new username and password every morning,
+    # sent to the Telegram chat (ADR-014, docs/runbook-dashboard.md).
+    build: ../gate
+    image: systems-monitoring-gate:local
+    volumes:
+      # Alertmanager's bot token and chat ID: the same bot sends the login.
+      - ./secrets:/secrets:ro
+      - gate-data:/data
+    environment:
+      HOST_LABEL: ${HOST_LABEL:-server}
+      GATE_COOKIE_DOMAIN: ${GATE_COOKIE_DOMAIN:-}
+      GATE_ROTATE_AT: ${GATE_ROTATE_AT:-07:00}
+      # Set by the Caddy snippet from Cloudflare's CF-Connecting-IP.
+      GATE_CLIENT_IP_HEADER: X-Gate-Client-IP
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: "65534:65534"
+    mem_limit: 32m
+    pids_limit: 32
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  dashboard:
+    # One page for the stack (ADR-014): reads VictoriaMetrics, Alertmanager
+    # and the host collector's file, and keeps a copy of each Telegram
+    # message, sent to its webhook by Alertmanager.
+    build: ../dashboard
+    image: systems-monitoring-dashboard:local
+    volumes:
+      # Written every minute by dashboard/collect_host.py, from cron.
+      - ./state:/state:ro
+      - dashboard-data:/data
+    environment:
+      HOST_LABEL: ${HOST_LABEL:-server}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: "65534:65534"
+    mem_limit: 48m
+    pids_limit: 32
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on: [victoriametrics, alertmanager, gate]
+    restart: unless-stopped
+
 volumes:
   alertmanager-data:
   victoriametrics-data:
+  gate-data:
+  dashboard-data:

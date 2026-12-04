@@ -1,0 +1,16 @@
+# Puts the gate and the dashboard on monitor_front, a private network shared
+# only with the front Caddy, which reaches them as gate:8080
+# and dashboard:8080. No port is published on the host, so the
+# NewListeningPort alert's allow-list stays as it is. Loaded on the server
+# through COMPOSE_FILE in deploy/.env (docs/runbook-dashboard.md); the
+# end-to-end tests leave it out.
+services:
+  gate:
+    networks: [default, front]
+  dashboard:
+    networks: [default, front]
+
+networks:
+  front:
+    name: monitor_front
+    external: true

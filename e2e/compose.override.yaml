@@ -6,7 +6,10 @@
 # - Vector reads a synthetic log and a synthetic socket table instead
 #   of the host's (the host metrics are the real ones from Docker's VM);
 # - blackbox probes a stand-in app (`demo-app`) instead of the real ones;
-# - the version check reads that app, which also plays GitHub.
+# - the version check reads that app, which also plays GitHub;
+# - the gate writes its daily login to its log instead of sending it, so
+#   the Telegram stand-in records alerts only, and the dashboard has no
+#   host collector's report.
 # Paths are relative to deploy/, the first compose file's directory.
 name: systems-monitoring-e2e
 
@@ -78,3 +81,13 @@ services:
       - ./victoriametrics/scrape.yml:/etc/victoriametrics/scrape.yml:ro
       - ../e2e/targets:/etc/victoriametrics/targets:ro
       - victoriametrics-data:/victoria-metrics-data
+
+  gate:
+    volumes: !override
+      - gate-data:/data
+    environment:
+      GATE_DELIVER: log
+
+  dashboard:
+    volumes: !override
+      - dashboard-data:/data
