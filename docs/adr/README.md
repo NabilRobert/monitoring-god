@@ -37,6 +37,7 @@ others were rejected.
 | [ADR-012](0012-frameworks-and-plain-code.md) | Frameworks and plain code |
 | [ADR-013](0013-version-drift-check.md) | Version drift check, in Vector |
 | [ADR-014](0014-dashboard-and-gate.md) | A dashboard, behind a daily-rotating login |
+| [ADR-015](0015-traffic-and-heartbeat.md) | Traffic counts, and an alarm for when Fern is down |
 
 ## Open, for Arthur
 

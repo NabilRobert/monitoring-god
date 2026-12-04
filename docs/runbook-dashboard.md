@@ -165,6 +165,63 @@ is a host port (`172.18.0.1:8092`), that works as is.
 6. Memory, after an hour: `docker stats --no-stream | grep -E 'gate|dashboard'`.
    Note the numbers in [ADR-011](adr/0011-memory-budget.md).
 
+## 8. Traffic (ADR-015)
+
+The front Caddy writes an access log into its config volume; Vector reads
+it. Why it's built this way: [ADR-015](adr/0015-traffic-and-heartbeat.md).
+
+1. Find the front Caddy's config volume (the one mounted at `/config`):
+   `docker inspect <front-caddy> --format '{{range .Mounts}}{{.Name}} {{.Destination}}{{"\n"}}{{end}}'`.
+   In `deploy/.env` add `FRONT_CADDY_CONFIG_VOLUME=<that name>`.
+2. Make the log folder readable by Vector (user 65534); the file itself is
+   written with mode 0644 *(changes the front Caddy)*:
+   `docker exec <front-caddy> sh -c 'mkdir -p /config/logs && chmod 755 /config/logs'`
+3. In the front Caddyfile (backup first), add this snippet at the top and
+   `import access_log` as the first line of every site block:
+
+   ```
+   (access_log) {
+   	log {
+   		output file /config/logs/access.log {
+   			roll_size 20MiB
+   			roll_keep 5
+   			roll_keep_for 168h
+   			mode 0644
+   		}
+   		format filter {
+   			request>uri regexp \?.*$ ""
+   			request>headers>Cookie delete
+   			request>headers>Authorization delete
+   			request>headers>Referer delete
+   			wrap json
+   		}
+   	}
+   }
+   ```
+
+   Then copy it in and reload, so no site goes down:
+   `docker cp Caddyfile <front-caddy>:/etc/caddy/Caddyfile && docker exec <front-caddy> caddy reload --config /etc/caddy/Caddyfile`
+4. `docker compose up -d vector`, open any site, and within a minute:
+   `docker compose exec vector wget -qO- 'http://victoriametrics:8428/api/v1/query?query=sum(fern_http_requests_total)'`
+   returns a number. The dashboard's **Traffic** section fills in.
+
+## 9. Fern's heartbeat (ADR-015)
+
+An outside check that messages you when Fern goes silent
+([runbooks/fern-heartbeat.md](runbooks/fern-heartbeat.md)).
+
+1. Make a free account at healthchecks.io. Add a check named `Fern 🌸`:
+   **Period 1 minute, Grace 4 minutes.** Under Integrations, add Telegram
+   (and email, as a second way to reach you).
+2. Copy the check's ping URL into the secrets *(yours to type)*:
+   `sudo sh -c 'printf "%s\n" "<ping URL>" > secrets/heartbeat_url && chown 65534:65534 secrets/heartbeat_url && chmod 400 secrets/heartbeat_url'`
+3. `docker compose up -d vmalert && docker compose restart alertmanager`.
+   Within two minutes healthchecks.io shows the check **up**, and the
+   dashboard's **Heartbeat** check is green.
+4. Run the drill in [runbooks/fern-heartbeat.md](runbooks/fern-heartbeat.md):
+   silence the heartbeat, wait for the "down" message, expire the silence,
+   wait for "up".
+
 ## Day to day
 
 - **A new login now** (and everyone signed out):

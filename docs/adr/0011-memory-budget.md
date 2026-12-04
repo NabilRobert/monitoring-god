@@ -5,15 +5,15 @@ Part of the [architecture decisions](README.md).
 | Container | Cap | Slice |
 |---|---|---|
 | `alertmanager` | 48 MB | 1 |
-| `vector` (security detection; host metrics from slice 3; the version check, ADR-013) | 128 MB | 1 |
+| `vector` (security detection; host metrics from slice 3; the version check, ADR-013; traffic, ADR-015) | 192 MB | 1 |
 | `victoriametrics` | 128 MB | 3 |
 | `vmalert` | 32 MB | 3 |
 | `blackbox` | 32 MB | 3 |
 | `gate` (the daily login, ADR-014) | 32 MB | dashboard |
 | `dashboard` (ADR-014) | 48 MB | dashboard |
-| **Always-on total** | **448 MB** (was 368 before the dashboard; NF1 said at most 384) | |
+| **Always-on total** | **512 MB** (448 before traffic, 368 before the dashboard; NF1 said at most 384) | |
 | `slo-check` (runs every 5 min for seconds, then exits) | 48 MB | 5 |
-| **Peak, while `slo-check` runs** | **416 MB: over budget (open, below)** | |
+| **Peak, while `slo-check` runs** | **560 MB: over budget (open, below)** | |
 
 *Measured in slice 3's end-to-end run (Docker Desktop, arm64), peak:*
 Vector 95.5 MiB (74–79 steady; it was capped at 96 MB, too tight, so
@@ -26,6 +26,13 @@ The server has 7.4 GiB with about 5.8 GiB available, so the budget rises
 to 448 MB rather than cutting a detector. Measured in the preview: dashboard
 18 MiB, gate 17 MiB, both well under their caps. **Cut order** puts the
 dashboard and gate first: alerts still reach Telegram without them.
+
+**Traffic, 2026-12-05** ([ADR-015](0015-traffic-and-heartbeat.md)): Vector
+also counts the front Caddy's access log, with a cache of up to 50,000
+visitor keys. Its cap rises from 128 to 192 MB, the total to 512 MB.
+Vector stood at 98 MiB of 128 before. **Cut order:** the traffic
+pipeline goes first (drop `traffic.yaml` from Vector's command); the
+security detection never.
 
 **Open for slice 5:** with `slo-check` the peak is 416 MB. Either the
 budget rises to about 420 MB, or `slo-check` is measured and fits in
