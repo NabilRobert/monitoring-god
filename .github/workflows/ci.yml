@@ -28,6 +28,21 @@ jobs:
       - run: uv run --frozen pyright
       - run: uv run --frozen pytest
 
+  web:
+    # The dashboard's Vue page: strict type-check (vue-tsc) and build.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: dashboard/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+
   e2e:
     runs-on: ubuntu-latest
     # The rule tests replay 3 days (about 4 minutes) and the app-outage test

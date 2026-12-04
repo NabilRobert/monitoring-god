@@ -1,0 +1,238 @@
+"""Two listeners, standard library only (ADR-014):
+
+- the page and its API (DASHBOARD_UI_PORT), reached through Caddy and the
+  gate, and checked with the gate again here;
+- Alertmanager's webhook (DASHBOARD_HOOK_PORT), never published: only the
+  containers of this stack reach it.
+"""
+
+import json
+import logging
+import threading
+import time
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
+from importlib.resources.abc import Traversable
+from pathlib import Path
+from typing import Any, ClassVar
+
+from dashboard import feed, state
+from dashboard.config import Settings
+from dashboard.sources import VictoriaMetrics
+from dashboard.store import Store
+
+log = logging.getLogger("dashboard")
+
+# The Vue app, built by Vite into static/ (web/vite.config.ts; the Dockerfile builds it).
+STATIC = resources.files("dashboard") / "static"
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+}
+MAX_HOOK_BODY = 1 << 20
+STATE_CACHE_S = 20
+GATE_CACHE_S = 30
+PAGE_SIZE = 50
+RANGES = {"24h": 1, "7d": 7, "30d": 30}
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+        "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+}
+
+
+class GateCheck:
+    """Asks the gate whether a request's cookies hold a live session, with a
+    short cache so a page load doesn't ask once per file."""
+
+    def __init__(self, verify_url: str) -> None:
+        self._url = verify_url
+        self._ok: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def allows(self, cookie_header: str) -> bool:
+        if not self._url:
+            return True
+        if not cookie_header:
+            return False
+        now = time.time()
+        with self._lock:
+            if self._ok.get(cookie_header, 0) > now:
+                return True
+        req = urllib.request.Request(self._url, headers={"Cookie": cookie_header})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                ok = resp.status == 200
+        except Exception:  # noqa: BLE001 - 401, or the gate is down: no entry
+            ok = False
+        if ok:
+            with self._lock:
+                self._ok = {k: v for k, v in self._ok.items() if v > now}
+                self._ok[cookie_header] = now + GATE_CACHE_S
+        return ok
+
+
+class App:
+    """What the handlers share."""
+
+    def __init__(self, settings: Settings, store: Store) -> None:
+        self.settings = settings
+        self.store = store
+        self.files = static_files()
+        self.vm = VictoriaMetrics(settings.vm_url)
+        self.gate = GateCheck(settings.gate_verify_url)
+        self._state: tuple[float, bytes] = (0.0, b"")
+        self._state_lock = threading.Lock()
+
+    def state_json(self) -> bytes:
+        with self._state_lock:
+            at, body = self._state
+            if time.time() - at > STATE_CACHE_S or not body:
+                body = json.dumps(state.build(self.settings, self.vm)).encode()
+                self._state = (time.time(), body)
+            return body
+
+    def feed_json(self, params: dict[str, str], now: float | None = None) -> bytes:
+        now = time.time() if now is None else now
+        days = RANGES.get(params.get("range", ""), 7)
+        kind = params.get("kind", "")
+        kind = kind if kind in ("page", "ticket", "resolved") else ""
+        query = params.get("q", "")[:100]
+        before = int(params["before"]) if params.get("before", "").isdigit() else 0
+        since, bucket_s = feed_window(days, now)
+        items = self.store.feed(
+            since=since, kind=kind, query=query, before_id=before, limit=PAGE_SIZE
+        )
+        body: dict[str, Any] = {
+            "items": items,
+            "next": items[-1]["id"] if len(items) == PAGE_SIZE else None,
+        }
+        if not before:
+            body["buckets"] = self.store.feed_buckets(
+                since=since, bucket_s=bucket_s, kind=kind, query=query
+            )
+            body["since"], body["bucket_s"] = since, bucket_s
+            body["n_buckets"] = 24 if days == 1 else days
+        return json.dumps(body).encode()
+
+
+# The Telegram messages show times in WIB (alertmanager/templates/), so the
+# feed's days are WIB days too.
+WIB = timezone(timedelta(hours=7))
+
+
+def static_files() -> dict[str, tuple[bytes, str, str]]:
+    """Every file of the build, read once: URL path -> (body, type, cache).
+    Only these paths are served, so no request can reach another file."""
+    files: dict[str, tuple[bytes, str, str]] = {}
+
+    def walk(node: Traversable, prefix: str) -> None:
+        for child in node.iterdir():
+            path = f"{prefix}/{child.name}"
+            if child.is_dir():
+                walk(child, path)
+            elif (ctype := CONTENT_TYPES.get(Path(child.name).suffix)) is not None:
+                # Vite names assets by their content hash: they never change.
+                cache = "public, max-age=31536000, immutable" if prefix == "/assets" else "no-store"
+                files[path] = (child.read_bytes(), ctype, cache)
+
+    if STATIC.is_dir():
+        walk(STATIC, "")
+    if "/index.html" in files:
+        files["/"] = files["/index.html"]
+    return files
+
+
+def feed_window(days: int, now: float) -> tuple[float, int]:
+    """Where the feed's range starts, and its bar width: hours for a day,
+    otherwise calendar days in WIB."""
+    local = datetime.fromtimestamp(now, WIB)
+    if days == 1:
+        start = local.replace(minute=0, second=0, microsecond=0) - timedelta(hours=23)
+        return start.timestamp(), 3600
+    start = local.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days - 1)
+    return start.timestamp(), 86400
+
+
+class Handler(BaseHTTPRequestHandler):
+    app: ClassVar[App]
+    server_version = "dashboard"
+    sys_version = ""
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+    def _send(
+        self,
+        code: int,
+        body: bytes,
+        ctype: str = "text/plain",
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        for k, v in {"Cache-Control": "no-store", **SECURITY_HEADERS, **(headers or {})}.items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+
+class UIHandler(Handler):
+    def do_HEAD(self) -> None:
+        self.do_GET()
+
+    def do_GET(self) -> None:
+        url = urllib.parse.urlsplit(self.path)
+        if url.path == "/healthz":
+            return self._send(200, b"ok\n")
+        if not self.app.gate.allows(self.headers.get("Cookie", "")):
+            return self._send(401, b'{"error": "signed out"}', "application/json")
+        if url.path in self.app.files:
+            body, ctype, cache = self.app.files[url.path]
+            return self._send(200, body, ctype, {"Cache-Control": cache})
+        if url.path == "/api/state":
+            return self._send(200, self.app.state_json(), "application/json")
+        if url.path == "/api/feed":
+            params = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+            return self._send(200, self.app.feed_json(params), "application/json")
+        self._send(404, b"not found\n")
+
+
+class HookHandler(Handler):
+    def do_POST(self) -> None:
+        if urllib.parse.urlsplit(self.path).path != "/alertmanager":
+            return self._send(404, b"not found\n")
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_HOOK_BODY:
+            return self._send(413, b"too large\n")
+        try:
+            notification = feed.parse(json.loads(self.rfile.read(length)))
+        except (ValueError, feed.BadPayload) as e:
+            log.warning("refused a webhook call: %s", e)
+            return self._send(400, b"bad payload\n")
+        self.app.store.add_notification(notification)
+        self._send(200, b"ok\n")
+
+
+def serve(app: App) -> None:
+    Handler.app = app
+    ui = ThreadingHTTPServer(("0.0.0.0", app.settings.ui_port), UIHandler)
+    hook = ThreadingHTTPServer(("0.0.0.0", app.settings.hook_port), HookHandler)
+    ui.daemon_threads = hook.daemon_threads = True
+    threading.Thread(target=hook.serve_forever, daemon=True).start()
+    log.info(
+        "listening on :%d (page) and :%d (webhook)", app.settings.ui_port, app.settings.hook_port
+    )
+    ui.serve_forever()

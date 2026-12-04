@@ -1,0 +1,28 @@
+/* Page-wide rules only; each component styles itself (scoped). */
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 112px; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--page);
+  color: var(--ink);
+}
+h1, h2, h3 { margin: 0; font-weight: 650; }
+a { color: var(--link); }
+ul, ol { list-style: none; margin: 0; padding: 0; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+[hidden] { display: none !important; }
+
+.hint { color: var(--ink-2); font-size: 0.8125rem; font-weight: 400; }
+.num { font-variant-numeric: tabular-nums; }
+.empty { color: var(--ink-2); font-size: 0.875rem; padding: 6px 0; margin: 0; }
+.error-banner {
+  background: var(--warning-wash); color: var(--warning-ink); border-radius: 10px;
+  padding: 8px 12px; font-size: 0.875rem; margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

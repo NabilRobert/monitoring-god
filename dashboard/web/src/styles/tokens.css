@@ -1,0 +1,87 @@
+/* Theme tokens. Palette: #928fbd lavender, #7e72a5 violet, #a0b6c1 mist,
+   #b2bfc7 fog, #3f3163 indigo. The palette dresses the page and draws every
+   single-series chart: its colors are too close to tell two series apart
+   (checked with the dataviz validator), so no chart puts two side by side.
+   Status (good, warning, critical) has its own fixed colors and always
+   comes with an icon and a word. Dark is its own set of steps, validated
+   against the dark surface, not an inversion. */
+
+:root {
+  color-scheme: light;
+  --brand: #3f3163;
+  --brand-ink: #ffffff;
+  --brand-ink-2: #c9c6e4;
+  --page: #eef0f5;
+  --surface: #ffffff;
+  --surface-2: #f5f4fa;
+  --ink: #221a3b;
+  --ink-2: #5e5a7a;
+  --line: #e6e4ef;
+  --axis: #c9c6d9;
+  --accent: #7e72a5;
+  --accent-wash: rgba(126, 114, 165, 0.12);
+  --track: #e4e1f0;
+  --link: #5b4f8a;
+  --focus: #7e72a5;
+  --good: #0aac23;
+  --warning: #fbb315;
+  --critical: #dc3c3d;
+  --good-wash: #e3f5e6;
+  --warning-wash: #fdf1d6;
+  --critical-wash: #fbe5e5;
+  --good-ink: #0b6b1c;
+  --warning-ink: #7a5300;
+  --critical-ink: #a32526;
+  --shadow: 0 1px 2px rgba(34, 26, 59, 0.06), 0 4px 16px rgba(34, 26, 59, 0.05);
+  --radius: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --brand: #2c2350;
+    --brand-ink-2: #b9b6dc;
+    --page: #151127;
+    --surface: #1f1937;
+    --surface-2: #272043;
+    --ink: #eceaf6;
+    --ink-2: #aaa6cc;
+    --line: #2f2850;
+    --axis: #463d6e;
+    --accent: #928fbd;
+    --accent-wash: rgba(146, 143, 189, 0.16);
+    --track: #3a3262;
+    --link: #b9b6e0;
+    --focus: #a0b6c1;
+    --good-wash: rgba(10, 172, 35, 0.16);
+    --warning-wash: rgba(251, 179, 21, 0.14);
+    --critical-wash: rgba(220, 60, 61, 0.2);
+    --good-ink: #6fd97f;
+    --warning-ink: #ffd27a;
+    --critical-ink: #ffb3b3;
+    --shadow: none;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --brand: #2c2350;
+  --brand-ink-2: #b9b6dc;
+  --page: #151127;
+  --surface: #1f1937;
+  --surface-2: #272043;
+  --ink: #eceaf6;
+  --ink-2: #aaa6cc;
+  --line: #2f2850;
+  --axis: #463d6e;
+  --accent: #928fbd;
+  --accent-wash: rgba(146, 143, 189, 0.16);
+  --track: #3a3262;
+  --link: #b9b6e0;
+  --focus: #a0b6c1;
+  --good-wash: rgba(10, 172, 35, 0.16);
+  --warning-wash: rgba(251, 179, 21, 0.14);
+  --critical-wash: rgba(220, 60, 61, 0.2);
+  --good-ink: #6fd97f;
+  --warning-ink: #ffd27a;
+  --critical-ink: #ffb3b3;
+  --shadow: none;
+}
