@@ -14,18 +14,62 @@ from typing import Any, cast
 from gate.lookup import Probe
 from gate.telegram import Buttons
 
-# The `/` menu, and the order /help lists them in.
+# The `/` menu: each command and its one line.
 COMMANDS: list[tuple[str, str]] = [
     ("status", "The headline: what's paging, what needs a look, apps up, memory, disk, load"),
+    ("ping", "Whether Fern is well: each part of the monitoring, her heartbeat"),
     ("alerts", "Every alert firing now, since when, with its runbook"),
+    ("feed", "The last messages Fern sent, to catch up"),
+    ("apps", "Each app: up or down, response time, uptime, certificate, version"),
     ("check", "Probe an app right now, e.g. after a deploy"),
+    ("server", "Memory, disk, load, swap, uptime, reboot needed"),
+    ("containers", "Only the containers that need a look"),
     ("login", "A new dashboard login, pinned. Signs everyone out"),
     ("help", "What each command does"),
+]
+# What /help says, by what Arthur wants to know (plan.md).
+HELP: list[tuple[str, list[str]]] = [
+    (
+        "Is everything OK?",
+        [
+            "/status — the headline: what's paging, what needs a look, apps up, memory, disk, load",
+            "/ping — whether I'm well myself: each part of the stack, my heartbeat",
+        ],
+    ),
+    (
+        "Something fired",
+        [
+            "/alerts — every alert firing now, since when, with its runbook",
+            "/feed 10 — the last 10 messages I sent you (5 if you leave the number out)",
+        ],
+    ),
+    (
+        "Apps",
+        [
+            "/apps — each app: up or down, response time, uptime, certificate, version",
+            "/check — pick an app to probe right now (or all), e.g. after a deploy",
+            "/check <i>app</i> — probe one app without picking",
+            "/check list — the app names I can check",
+        ],
+    ),
+    (
+        "Server",
+        [
+            "/server — memory, disk, load, swap, uptime, reboot needed",
+            "/containers — only the containers that need a look",
+        ],
+    ),
+    ("Access", ["/login — a new dashboard login, pinned. Asks first: it signs everyone out"]),
 ]
 # Buttons in a row before the next row starts.
 PER_ROW = 3
 # Telegram's limit on a button's tag.
 MAX_TAG_BYTES = 64
+# Telegram's limit on a message is 4096 characters; this leaves room.
+MAX_TEXT = 3900
+# /feed shows 5 messages unless asked, and at most this many.
+FEED_DEFAULT = 5
+FEED_MAX = 20
 
 
 def _obj(value: Any) -> dict[str, Any]:
@@ -66,17 +110,69 @@ def duration(seconds: float | None) -> str:
     return f"{seconds * 1000:.0f} ms" if seconds < 1 else f"{seconds:.1f} s"
 
 
+# The page's formatting (dashboard/web/src/format.ts), so the two read alike.
+
+UNITS = ["B", "KiB", "MiB", "GiB", "TiB"]
+
+
+def size(n: float | None) -> str:
+    if n is None:
+        return "–"
+    i = 0
+    while n >= 1024 and i < len(UNITS) - 1:
+        n /= 1024
+        i += 1
+    return f"{round(n) if n >= 100 or i == 0 else f'{n:.1f}'} {UNITS[i]}"
+
+
+def percent(ratio: float | None, digits: int = 0) -> str:
+    return "–" if ratio is None else f"{ratio * 100:.{digits}f}%"
+
+
+def ago(seconds: float | None) -> str:
+    if seconds is None:
+        return "never"
+    s = max(0, round(seconds))
+    if s < 60:
+        return f"{s} s ago"
+    if s < 3600:
+        return f"{round(s / 60)} min ago"
+    if s < 86400:
+        return f"{round(s / 3600)} h ago"
+    return f"{round(s / 86400)} d ago"
+
+
+def span(seconds: float) -> str:
+    """How long: "3 d 4 h", "2 h 5 min", "12 min"."""
+    s = round(seconds)
+    d, h, m = s // 86400, s % 86400 // 3600, s % 3600 // 60
+    if d:
+        return f"{d} d {h} h"
+    return f"{h} h {m} min" if h else f"{m} min"
+
+
+def level(ratio: float | None, warn: float = 0.8, crit: float = 0.95) -> str:
+    """The page's ring caption past a threshold: " · high", " · very high"."""
+    if ratio is None or ratio < warn:
+        return ""
+    return " · very high" if ratio >= crit else " · high"
+
+
 # ---- /help ----
 
 
 def help_text() -> str:
-    lines = ["Here's what I can do ~", ""]
-    for command, what in COMMANDS:
-        lines.append(f"/{command} — {_e(what)}")
-        if command == "check":
-            lines.append("/check <i>app</i> — probe one app without picking")
-            lines.append("/check list — the app names I can check")
-    return "\n".join(lines)
+    parts = ["Here's what I can do ~"]
+    parts += [f"<b>{heading}</b>\n" + "\n".join(lines) for heading, lines in HELP]
+    return "\n\n".join(parts)
+
+
+def fit(text: str) -> str:
+    """Within Telegram's limit, cut at a line so no tag is left open."""
+    if len(text) <= MAX_TEXT:
+        return text
+    cut = text.rfind("\n", 0, MAX_TEXT)
+    return text[: cut if cut > 0 else MAX_TEXT] + "\n… and more on the dashboard"
 
 
 # ---- /status ----
@@ -139,7 +235,11 @@ def status(s: dict[str, Any]) -> tuple[str, Buttons]:
         _host_line(s),
         f"Paging {pages} · To look at {look} · Muted {muted}",
     ]
-    return "\n".join(lines), [[("Alerts", "alerts"), ("Check apps", "check")]]
+    buttons = [
+        [("Alerts", "alerts"), ("Apps", "apps"), ("Server", "server")],
+        [("Check apps", "check")],
+    ]
+    return "\n".join(lines), buttons
 
 
 # ---- /alerts ----
@@ -259,3 +359,193 @@ def login_too_soon(minutes_ago: int) -> str:
 
 def trouble(what: str) -> str:
     return f"I can't tell right now: {_e(what)}. Try again in a minute."
+
+
+# ---- /ping ----
+
+
+def ping(s: dict[str, Any]) -> str:
+    parts = [_obj(p) for p in _list(s.get("pipeline"))]
+    well = sum(1 for p in parts if p.get("ok"))
+    head = (
+        f"All {len(parts)} parts well ~"
+        if well == len(parts)
+        else f"{well} of {len(parts)} parts well"
+    )
+    lines = [f"<b>Monitoring</b> · {head}"]
+    lines += [
+        f"{'✅' if p.get('ok') else '❌'} {_e(p.get('name'))} · {_e(p.get('detail'))}"
+        for p in parts
+    ]
+    age = _obj(s.get("host")).get("metrics_age_s")
+    lines.append(f"Host metrics: {ago(age)}")
+    return "\n".join(lines)
+
+
+# ---- /apps ----
+
+
+def _app_facts(a: dict[str, Any]) -> list[str]:
+    facts: list[str] = []
+    if not a.get("up"):
+        code = a.get("status_code")
+        facts += ["down", str(code) if code else "no answer"]
+    elif a.get("latency_s") is not None:
+        facts.append(duration(a["latency_s"]))
+    uptime = a.get("uptime_24h")
+    if uptime is not None:
+        facts.append(f"24 h {percent(uptime, 2)}" + (" ⚠️" if uptime < 0.995 else ""))
+    cert = a.get("cert_days")
+    if cert is not None:
+        facts.append(f"cert {int(cert)} d" + (" ⚠️" if cert < 14 else ""))
+    behind = a.get("commits_behind")
+    if behind == 0:
+        facts.append("on main")
+    elif isinstance(behind, int | float):
+        facts.append(f"{plural(int(behind), 'commit')} behind main")
+    elif a.get("version_unknown"):
+        facts.append("version unknown")
+    return facts
+
+
+def apps(s: dict[str, Any]) -> str:
+    rows = sorted((_obj(a) for a in _list(s.get("apps"))), key=lambda a: bool(a.get("up")))
+    if not rows:
+        return "No apps are probed yet: add them to deploy/targets/apps.yml."
+    up = sum(1 for a in rows if a.get("up"))
+    lines = [f"<b>Apps</b> · {up} of {len(rows)} up"]
+    for a in rows:
+        facts = " · ".join(_e(f) for f in _app_facts(a))
+        lines.append(f"{'✅' if a.get('up') else '❌'} <b>{_e(a.get('app'))}</b> · {facts}")
+    return "\n".join(lines)
+
+
+# ---- /server ----
+
+
+def _ratio_line(label: str, used: float | None, total: float | None) -> str | None:
+    if used is None or not total:
+        return None
+    ratio = used / total
+    return f"{label} {percent(ratio)}{level(ratio)} · {size(used)} of {size(total)}"
+
+
+def _load_line(h: dict[str, Any], cpus: Any) -> str | None:
+    if h.get("load1") is None:
+        return None
+    line = f"Load {h['load1']:.2f}"
+    if cpus:
+        per_cpu = h["load1"] / cpus
+        line += f" · {per_cpu:.2f} per CPU{level(per_cpu, 1, 2)} ({cpus} CPUs)"
+    if h.get("load5") is not None:
+        line += f" · 5 min {h['load5']:.2f}"
+    return line
+
+
+def server(s: dict[str, Any]) -> str:
+    h, srv = _obj(s.get("host")), _obj(s.get("server"))
+    total, available = h.get("memory_total"), h.get("memory_available")
+    disk_total, disk_ratio = h.get("disk_total"), h.get("disk_used_ratio")
+    lines: list[str | None] = [
+        f"<b>Server</b> · {_e(s.get('host_label', 'server'))}",
+        _ratio_line(
+            "Memory", total - available if total and available is not None else None, total
+        ),
+        _ratio_line(
+            "Disk",
+            disk_total * disk_ratio if disk_total and disk_ratio is not None else None,
+            disk_total,
+        ),
+        _load_line(h, srv.get("cpus")),
+        _ratio_line("Swap", h.get("swap_used") or 0, h.get("swap_total"))
+        if h.get("swap_total")
+        else "Swap: none set up",
+    ]
+    up: list[str] = []
+    if srv.get("uptime_s") is not None:
+        up.append(f"Up {span(srv['uptime_s'])}")
+    if srv.get("reboot_required") is not None:
+        up.append("reboot needed ⚠️" if srv["reboot_required"] else "no reboot needed")
+    lines.append(" · ".join(up) or None)
+    if h.get("oom_kills_24h") is not None:
+        lines.append(f"Out-of-memory kills in 24 h: {int(h['oom_kills_24h'])}")
+    failed = [str(u) for u in _list(s.get("failed_units"))]
+    if failed:
+        lines.append(f"Failed services: {_e(', '.join(failed))}")
+    return "\n".join(line for line in lines if line)
+
+
+# ---- /containers ----
+
+
+def _container(c: dict[str, Any]) -> str:
+    state = str(c.get("state") or "stopped")
+    if state == "running":
+        word = str(c.get("health") or "running")
+    else:
+        code = c.get("exit_code")
+        word = state + (f" (exit code {code})" if code is not None else "")
+    restarts = c.get("restarts")
+    more = f" · {plural(int(restarts), 'restart')}" if restarts else ""
+    return f"❌ {_e(c.get('name'))} · {_e(word)}{more}"
+
+
+def containers(s: dict[str, Any]) -> str:
+    rows = [_obj(c) for c in _list(s.get("containers"))]
+    if not rows:
+        return "I don't have the container list yet: the host collector hasn't reported (/ping)."
+    running = sum(1 for c in rows if c.get("state") == "running")
+    look = [c for c in rows if c.get("attention")]
+    if not look:
+        return f"Nothing needs a look: {running} of {plural(len(rows), 'container')} running ~"
+    lines = [f"<b>Containers</b> · {len(look)} of {len(rows)} need a look"]
+    lines += [_container(c) for c in look]
+    return "\n".join(lines)
+
+
+# ---- /feed ----
+
+
+def _feed_item(m: dict[str, Any], tz: tzinfo) -> str:
+    labels = _obj(m.get("commonLabels"))
+    alerts = [_obj(a) for a in _list(m.get("alerts"))]
+    first = _obj(alerts[0].get("labels")) if alerts else {}
+    name = labels.get("alertname") or first.get("alertname") or "Alert"
+    resolved = m.get("status") == "resolved"
+    mark = "✅" if resolved else "🔴" if labels.get("severity") == "page" else "🟡"
+    at = m.get("received_at")
+    when_ = (
+        datetime.fromtimestamp(at, tz).strftime("%b %-d %H:%M")
+        if isinstance(at, int | float)
+        else "?"
+    )
+    head = f"<b>{_e(spaced(str(name)))}</b>" + (" resolved" if resolved else "")
+    where = [labels.get("app"), labels.get("user") and f"user {labels['user']}"]
+    where.append(len(alerts) > 1 and f"{len(alerts)} alerts")
+    meta = "".join(f" · {_e(w)}" for w in where if w)
+    return f"{mark} {when_} · {head}{meta}"
+
+
+def feed(items: list[dict[str, Any]], n: int, older: bool, tz: tzinfo) -> tuple[str, Buttons]:
+    """`items` newest first, at least n+1 of them when there are more."""
+    shown = items[:n]
+    if not shown:
+        return (
+            "Nothing older: that's the last 30 days."
+            if older
+            else "No messages in the last 30 days."
+        ), []
+    title = (
+        f"The {plural(len(shown), 'message')} before those"
+        if older
+        else f"The last {plural(len(shown), 'message')} I sent"
+    )
+    text = f"<b>{title}</b>\n" + "\n".join(_feed_item(m, tz) for m in shown)
+    if len(items) <= n:
+        return text, []
+    return text, [[(f"{n} more", f"feed:{n}:{shown[-1].get('id')}")]]
+
+
+def feed_count(arg: str) -> int:
+    """/feed 10 shows 10; no number, or nonsense, shows 5; never more than 20."""
+    return min(int(arg), FEED_MAX) if arg.isdigit() and int(arg) > 0 else FEED_DEFAULT

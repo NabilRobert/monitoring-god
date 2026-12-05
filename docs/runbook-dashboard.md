@@ -225,25 +225,26 @@ An outside check that messages you when Fern goes silent
 
 ## 10. Talking to Fern (ADR-016)
 
-Fern answers `/status`, `/alerts`, `/check`, `/login` and `/help` in the
-same chat ([ADR-016](adr/0016-fern-answers-commands.md)). One more
+Fern answers `/status`, `/ping`, `/alerts`, `/feed`, `/apps`, `/check`,
+`/server`, `/containers`, `/login` and `/help` in the same chat ([ADR-016](adr/0016-fern-answers-commands.md)). One more
 container, `fern` (32 MB cap), from the gate's image; no port, no Caddy
 change.
 
 1. Only if the chat is a group, not your private chat with the bot: add
    your own Telegram user ID to `deploy/.env` as `FERN_OWNER_ID=<id>`.
    In a private chat the chat ID is your user ID, and nothing is needed.
-2. Rebuild the gate's image and the dashboard (it now serves its state to
-   Fern on the internal port), and start Fern:
+2. Rebuild the gate's image and the dashboard (it serves its state and
+   its copy of the messages to Fern on the internal port), and start Fern:
    ```bash
    docker compose up -d --build gate dashboard fern
    docker compose ps fern                      # "healthy" within a minute
    docker compose logs fern | tail -3          # "listening for commands"
    ```
-3. In the chat, type `/`: the five commands appear in the menu. Send
-   `/status`: an answer within a few seconds, with **Alerts** and
-   **Check apps** buttons. Tap **Check apps**, then an app: the message
-   turns into the probe's result, with **Again**.
+3. In the chat, type `/`: the ten commands appear in the menu. Send
+   `/status`: an answer within a few seconds, with **Alerts**, **Apps**,
+   **Server** and **Check apps** buttons. Tap **Check apps**, then an app:
+   the message turns into the probe's result, with **Again**. Send
+   `/feed`: the last 5 messages, with **5 more** if there are older ones.
 4. Memory, after an hour: `docker stats --no-stream | grep fern`. Note it
    in [ADR-011](adr/0011-memory-budget.md).
 

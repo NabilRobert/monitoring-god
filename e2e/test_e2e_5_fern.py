@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from e2e.stack import CHAT_ID, OUT, compose, messages, text_of, wait_for
+from e2e.stack import CHAT_ID, OUT, append, compose, line, messages, text_of, wait_for
 
 pytestmark = pytest.mark.e2e
 
@@ -80,12 +80,8 @@ def test_fern_puts_her_commands_in_the_chat_menu(stack: object) -> None:
     body = calls("setMyCommands")[0]["body"]
     assert body["scope"] == {"type": "chat", "chat_id": str(CHAT_ID)}
     assert [c["command"] for c in body["commands"]] == [
-        "status",
-        "alerts",
-        "check",
-        "login",
-        "help",
-    ]
+        "status", "ping", "alerts", "feed", "apps", "check", "server", "containers", "login", "help"
+    ]  # fmt: skip
 
 
 def test_help_and_status_answer_with_the_dashboard_s_state(stack: object) -> None:
@@ -115,6 +111,36 @@ def test_check_probes_the_app_now_and_again_edits_in_place(stack: object) -> Non
     edit = wait_for_call("editMessageText", "demo-app · up")
     assert edit["body"]["message_id"] == message_id
     assert calls("answerCallbackQuery"), "the tap was never acknowledged"
+
+
+def test_apps_server_containers_and_ping_answer_from_the_state(stack: object) -> None:
+    say("/apps")
+    assert "<b>demo-app</b>" in wait_for_call("sendMessage", "<b>Apps</b> · ")["body"]["text"]
+    say("/server")
+    server = wait_for_call("sendMessage", "<b>Server</b> · ")["body"]["text"]
+    # The host metrics are Docker's VM's, real ones: Vector reads /proc.
+    assert "e2e-host" in server and "Load " in server
+    say("/ping")
+    ping = wait_for_call("sendMessage", "<b>Monitoring</b> · ")["body"]["text"]
+    assert "Alertmanager" in ping and "Host metrics:" in ping
+    say("/containers")
+    # "Nothing needs a look: ..." or "... need a look", whatever runs here.
+    wait_for_call("sendMessage", "need")
+
+
+def test_feed_shows_a_message_fern_just_sent(stack: object) -> None:
+    append(line("Accepted publickey for feedtest from 203.0.113.8 port 51000 ssh2"))
+    wait_for("SSH login: feedtest (publickey) from 203.0.113.8")
+    # The same message reaches the dashboard's copy through Alertmanager's webhook.
+    deadline = time.time() + 60
+    texts: list[str] = []
+    while time.time() < deadline:
+        say("/feed 3")
+        time.sleep(5)
+        texts = [str(r["body"].get("text", "")) for r in calls("sendMessage")]
+        if any("The last" in t and "user feedtest" in t for t in texts):
+            return
+    raise AssertionError(f"/feed never listed the login: {texts[-3:]}")
 
 
 def test_a_stranger_and_an_old_message_get_no_answer(stack: object) -> None:

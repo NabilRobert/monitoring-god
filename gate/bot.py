@@ -24,6 +24,9 @@ from gate.telegram import Buttons, Telegram, TelegramError
 
 log = logging.getLogger("fern")
 
+# A reply: its text, and the buttons under it.
+Answer = tuple[str, Buttons]
+
 # A message older than this when it arrives is skipped, and a New login
 # button older than this no longer works.
 MAX_AGE_S = 120
@@ -49,12 +52,15 @@ class Sources:
 
     state: Callable[[], dict[str, Any]]
     probe: Callable[[str, str], Probe]
+    # The messages Fern sent, newest first; before a message's id when given.
+    feed: Callable[[int], list[dict[str, Any]]]
 
 
-def live_sources(state_url: str, blackbox_url: str) -> Sources:
+def live_sources(state_url: str, feed_url: str, blackbox_url: str) -> Sources:
     return Sources(
         state=lambda: lookup.state(state_url),
         probe=lambda app, target: lookup.probe(blackbox_url, app, target),
+        feed=lambda before: lookup.feed(feed_url, before),
     )
 
 
@@ -173,27 +179,43 @@ class Bot:
 
     # ---- Commands ----
 
+    def _answers(self) -> dict[str, Callable[[str], Answer]]:
+        """Each command, and how it's answered from what follows it."""
+        tz = self._cfg.tz
+
+        def from_state(reply: Callable[[dict[str, Any]], str]) -> Callable[[str], Answer]:
+            return lambda _: (reply(self._src.state()), [])
+
+        return {
+            "status": lambda _: replies.status(self._src.state()),
+            "ping": from_state(replies.ping),
+            "alerts": from_state(lambda s: replies.alerts(s, tz)),
+            "feed": lambda arg: self._feed(replies.feed_count(arg), 0),
+            "apps": from_state(replies.apps),
+            "check": self._check,
+            "server": from_state(replies.server),
+            "containers": from_state(replies.containers),
+            "login": lambda _: self._login_ask(),
+        }
+
     def command(self, text: str) -> None:
-        parsed = parse_command(text)
-        name, arg = parsed or ("help", "")
-        if name == "status":
-            self._reply(lambda: replies.status(self._src.state()))
-        elif name == "alerts":
-            self._reply(lambda: (replies.alerts(self._src.state(), self._cfg.tz), []))
-        elif name == "check":
-            self._reply(lambda: self._check(arg))
-        elif name == "login":
-            self._reply(self._login_ask)
-        else:
+        name, arg = parse_command(text) or ("help", "")
+        answer = self._answers().get(name)
+        if answer is None:
             # /help, /start, and anything Fern doesn't understand.
             self._tg.send(replies.help_text())
+            return
+        self._reply(lambda: answer(arg))
 
-    def _reply(self, answer: Callable[[], tuple[str, Buttons]]) -> None:
+    def _reply(self, answer: Callable[[], Answer]) -> None:
         try:
             text, buttons = answer()
         except SourceDown as e:
             text, buttons = replies.trouble(str(e)), []
-        self._tg.send(text, buttons=buttons)
+        self._tg.send(replies.fit(text), buttons=buttons)
+
+    def _feed(self, n: int, before: int) -> Answer:
+        return replies.feed(self._src.feed(before)[: n + 1], n, bool(before), self._cfg.tz)
 
     def _check(self, arg: str) -> tuple[str, Buttons]:
         targets = replies.app_targets(self._src.state())
@@ -231,10 +253,11 @@ class Bot:
         message_id = message.get("message_id")
         if not isinstance(message_id, int):
             return
-        if tag == "alerts":
-            self.command("/alerts")
-        elif tag == "check":
-            self.command("/check")
+        if tag in ("alerts", "apps", "server", "check"):
+            # Status's buttons: answered as the command, in a new message.
+            self.command(f"/{tag}")
+        elif tag.startswith("feed:"):
+            self._edit(message_id, lambda: self._feed_tap(tag))
         elif tag.startswith("check:"):
             self._edit(message_id, lambda: self._check_tap(tag.removeprefix("check:")))
         elif tag.startswith("login:"):
@@ -248,7 +271,14 @@ class Bot:
             text, buttons = answer()
         except SourceDown as e:
             text, buttons = replies.trouble(str(e)), []
-        self._tg.edit(message_id, text, buttons)
+        self._tg.edit(message_id, replies.fit(text), buttons)
+
+    def _feed_tap(self, tag: str) -> Answer:
+        """A tap on "5 more": tag "feed:5:120" is the 5 messages before message 120."""
+        _, n, before = (tag.split(":") + ["", ""])[:3]
+        if not (n.isdigit() and before.isdigit()):
+            return replies.feed([], 0, True, self._cfg.tz)
+        return self._feed(replies.feed_count(n), int(before))
 
     def _check_tap(self, app: str) -> tuple[str, Buttons]:
         targets = replies.app_targets(self._src.state())
