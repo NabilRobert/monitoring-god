@@ -18,6 +18,20 @@ Both are Python's standard library (as the Telegram stand-in in `e2e/` is:
 TypeScript, built by Vite inside the image's first stage: no Node on the
 server, and nothing but static files in the image that runs.
 
+The page's other libraries are all free and open source, bundled into the
+build, and loaded from the page's own origin, never another site: Lucide
+icons (ISC), d3-geo, topojson-client and world-atlas for the traffic map
+(ISC; the shapes are Natural Earth's, public domain), and the Plus Jakarta
+Sans font (OFL). The CSP allows scripts, styles and fonts from `'self'`
+only, so Vite is told never to inline an asset as a `data:` URL.
+
+Components are styled with Tailwind CSS (MIT) utility classes, not
+`<style>` blocks: it runs at build time only and writes one static
+stylesheet, so it needs nothing from the CSP. The theme's tokens are
+Tailwind theme variables (`web/src/styles/tokens.css`). What the page
+works out from the API's data (headlines, counts, chart geometry) lives in
+plain TypeScript under `web/src/model/`, so components only lay it out.
+
 ## What this changes
 
 - **NF2 (loopback only)** no longer holds for the dashboard: it's published

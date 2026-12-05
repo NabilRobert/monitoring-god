@@ -1,59 +1,30 @@
 <script setup lang="ts">
+import { AppWindow, Container, HardDrive, MemoryStick } from "@lucide/vue";
 import { computed } from "vue";
-import { bytes, percent } from "../format";
+import { asPercent, statTiles, type TileKey } from "../model/host";
 import type { State } from "../types";
 import SparkLine from "./ui/SparkLine.vue";
 
 const props = defineProps<{ state: State }>();
-const ratio = (v: number) => percent(v, 1);
 
-const tiles = computed(() => {
-  const s = props.state;
-  const h = s.host;
-  const used = h.memory_total && h.memory_available != null ? h.memory_total - h.memory_available : null;
-  const down = s.apps.filter((a) => !a.up).map((a) => a.app);
-  const unhealthy = s.containers.filter((c) => c.health === "unhealthy").length;
-  return [
-    { label: "Apps up", value: `${s.apps.length - down.length}`, unit: `/ ${s.apps.length}`, sub: down.join(", ") || "every probe passing" },
-    {
-      label: "Containers",
-      value: `${s.containers.filter((c) => c.state === "running").length}`,
-      unit: `/ ${s.containers.length}`,
-      sub: unhealthy ? `${unhealthy} unhealthy` : "running",
-    },
-    {
-      label: "Memory used",
-      value: percent(used != null && h.memory_total ? used / h.memory_total : null),
-      sub: used != null ? `${bytes(used)} of ${bytes(h.memory_total)}` : "",
-      trend: h.memory_24h,
-    },
-    {
-      label: "Disk used",
-      value: percent(h.disk_used_ratio),
-      sub: h.disk_total && h.disk_used_ratio != null ? `${bytes(h.disk_total * (1 - h.disk_used_ratio))} free` : "",
-      trend: h.disk_24h,
-    },
-  ];
-});
+const ICON: Record<TileKey, typeof AppWindow> = { apps: AppWindow, containers: Container, memory: MemoryStick, disk: HardDrive };
+const tiles = computed(() => statTiles(props.state));
 </script>
 
 <template>
-  <div class="tiles">
-    <div v-for="t in tiles" :key="t.label" class="tile">
-      <span class="label">{{ t.label }}</span>
-      <span class="value">{{ t.value }}<small v-if="t.unit"> {{ t.unit }}</small></span>
-      <span class="sub">{{ t.sub }}</span>
-      <SparkLine v-if="t.trend" :points="t.trend" :label="t.label" :format="ratio" :max="1" :height="28" />
-    </div>
-  </div>
+  <ul class="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-3.5">
+    <li v-for="t in tiles" :key="t.key" class="flex min-w-0 flex-col gap-0.5 rounded-card border border-edge bg-surface px-4 py-3.5 shadow-card sm:px-4.5 sm:py-4">
+      <div class="mb-1.5 flex items-center justify-between gap-2">
+        <span class="text-13 font-semibold text-ink-2">{{ t.label }}</span>
+        <span class="grid size-7.5 flex-none place-items-center rounded-[10px] bg-surface-2 text-accent-strong" aria-hidden="true">
+          <component :is="ICON[t.key]" :size="16" :stroke-width="1.75" />
+        </span>
+      </div>
+      <span class="text-30 leading-[1.1] font-bold tracking-[-0.02em] tabular-nums">
+        {{ t.value }}<small v-if="t.unit" class="text-15 font-[550] tracking-normal text-ink-3"> {{ t.unit }}</small>
+      </span>
+      <span class="min-h-[1.1em] truncate text-12 text-ink-2">{{ t.sub }}</span>
+      <SparkLine v-if="t.trend" class="mt-2" :points="t.trend" :label="t.label" :format="asPercent" :max="1" :height="30" />
+    </li>
+  </ul>
 </template>
-
-<style scoped>
-.tiles { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.tile { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.label { color: var(--ink-2); font-size: 0.8125rem; }
-.value { font-size: 1.5rem; font-weight: 650; line-height: 1.2; }
-small { font-size: 0.875rem; color: var(--ink-2); font-weight: 500; }
-.sub { font-size: 0.75rem; color: var(--ink-2); min-height: 1em; margin-bottom: 4px; }
-@media (min-width: 720px) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; } }
-</style>

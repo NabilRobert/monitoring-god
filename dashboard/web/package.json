@@ -8,12 +8,22 @@
     "typecheck": "vue-tsc -b"
   },
   "dependencies": {
-    "vue": "3.5.47"
+    "@fontsource-variable/plus-jakarta-sans": "5.3.0",
+    "@lucide/vue": "1.87.0",
+    "d3-geo": "3.1.2",
+    "topojson-client": "3.1.0",
+    "vue": "3.5.47",
+    "world-atlas": "2.0.2"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/d3-geo": "3.1.1",
+    "@types/geojson": "7946.0.16",
     "@types/node": "26.6.11",
+    "@types/topojson-client": "3.1.5",
     "@vitejs/plugin-vue": "6.1.1",
     "@vue/tsconfig": "0.9.1",
+    "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "vite": "8.4.1",
     "vue-tsc": "3.3.14"

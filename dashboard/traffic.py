@@ -12,7 +12,8 @@ from dashboard.sources import Labels, SourceError, VictoriaMetrics
 # daily bars for a week or a month.
 RANGES = {"24h": (86400, 3600), "7d": (7 * 86400, 86400), "30d": (30 * 86400, 86400)}
 TOP_PAGES = 10
-TOP_COUNTRIES = 8
+# Every country: the map shows them all, the list beside it the first few.
+TOP_COUNTRIES = 250
 VIEWS = "fern_http_page_views_total"
 REQUESTS = "fern_http_requests_total"
 

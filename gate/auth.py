@@ -75,7 +75,7 @@ class TelegramDelivery:
         # (deploy/alertmanager/templates/telegram.tmpl); the facts stay plain.
         lines = [
             f"🔑 <b>Today's login</b> · {html.escape(self._s.host_label)}",
-            "<i>Here's your new key~ 🗝️ Keep it secret, okay? 🤫</i>",
+            "<i>Here's today's key. Keep it to yourself, okay?</i>",
             "",
             f"<blockquote>Username: <code>{username}</code>",
             f"Password: <code>{password}</code></blockquote>",
@@ -83,7 +83,14 @@ class TelegramDelivery:
             f"⏳ Until {until}. Earlier logins and sessions no longer work.",
             FERN,
         ]
-        return self._tg.send("\n".join(lines))
+        message_id = self._tg.send("\n".join(lines))
+        # Pinned, so today's login is one tap away; retract() deletes it,
+        # and its pin, when the next one comes.
+        try:
+            self._tg.pin(message_id)
+        except TelegramError as e:
+            log.warning("could not pin the login message: %s", e)
+        return message_id
 
     def retract(self, message_id: int) -> None:
         self._tg.delete(message_id)
@@ -92,9 +99,9 @@ class TelegramDelivery:
         lines = [
             f"🔓 <b>Gate sign-in</b> · {html.escape(self._s.host_label)}",
             f"📍 {html.escape(site)} from {html.escape(ip)}",
-            "<i>Okaeri~! 👋</i>",
+            "<i>Welcome back~</i>",
             "",
-            "<blockquote>Not you? (；￣Д￣) A new login signs everyone out:",
+            "<blockquote>Not you? A new login signs everyone out:",
             "<code>docker compose exec gate python -m gate rotate</code></blockquote>",
             FERN,
         ]

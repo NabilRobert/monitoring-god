@@ -9,6 +9,7 @@ import HeroStatus from "./components/HeroStatus.vue";
 import PipelineChecks from "./components/PipelineChecks.vue";
 import ServerCard from "./components/ServerCard.vue";
 import ServiceChips from "./components/ServiceChips.vue";
+import SideNav from "./components/SideNav.vue";
 import StatTiles from "./components/StatTiles.vue";
 import TrafficSection from "./components/TrafficSection.vue";
 import TooltipLayer from "./components/ui/TooltipLayer.vue";
@@ -16,6 +17,7 @@ import { useDashboardState } from "./composables/useDashboardState";
 import { useNow } from "./composables/useNow";
 import { hideTooltip } from "./composables/useTooltip";
 import { ago } from "./format";
+import { needsLook } from "./model/status";
 
 const { state, failed, loading, refresh } = useDashboardState();
 const now = useNow();
@@ -27,10 +29,9 @@ const updated = computed(() => {
 
 // The tab title counts what needs a look, so a pinned tab says it at a glance.
 watchEffect(() => {
-  const s = state.value;
-  const count = s ? s.firing.filter((a) => !a.muted).length + s.notes.length : 0;
-  const host = s?.host_label ?? "server";
-  document.title = count ? `(${count}) Monitor · ${host}` : `Monitor · ${host}`;
+  const count = state.value ? needsLook(state.value) : 0;
+  const host = state.value?.host_label ?? "server";
+  document.title = count ? `(${count}) Fern · ${host}` : `Fern · ${host}`;
 });
 
 onMounted(() => window.addEventListener("scroll", hideTooltip, { passive: true }));
@@ -38,53 +39,40 @@ onUnmounted(() => window.removeEventListener("scroll", hideTooltip));
 </script>
 
 <template>
-  <AppHeader :host-label="state?.host_label ?? 'server'" :updated="updated" :loading="loading" @refresh="refresh" />
-  <main class="layout" :class="{ refreshing: loading && !!state }">
-    <div class="col">
-      <section id="now" class="block" aria-labelledby="hero-title">
-        <template v-if="state">
-          <HeroStatus :state="state" />
-          <StatTiles :state="state" />
-          <FiringAlerts :state="state" />
-        </template>
-        <p v-else-if="failed" class="error-banner">Can't load the dashboard's data. Retrying every 30 seconds.</p>
-      </section>
-      <template v-if="state">
-        <AppsList id="apps" :apps="state.apps" :error="state.errors.apps" />
-        <TrafficSection id="traffic" />
-        <section id="server" class="block" aria-labelledby="server-title">
-          <ServerCard :state="state" />
-          <ContainerGroups :containers="state.containers" />
-          <div class="split">
-            <ServiceChips :units="state.units" :failed="state.failed_units" />
-            <PipelineChecks :checks="state.pipeline" />
-          </div>
+  <SideNav :ready="!!state" />
+  <div class="min-w-0 pb-[calc(64px+env(safe-area-inset-bottom))] lg:pb-0 lg:pl-19">
+    <AppHeader :state="state" :updated="updated" :loading="loading" @refresh="refresh" />
+    <main
+      class="mx-auto grid max-w-400 grid-cols-[minmax(0,1fr)] gap-3.5 px-3 pt-3.5 pb-7 transition-opacity duration-200 sm:gap-4.5 sm:px-5 sm:pt-5 sm:pb-9 lg:px-6.5 lg:pt-5.5 lg:pb-10 xl:grid-cols-[minmax(0,1fr)_minmax(380px,420px)] xl:items-start"
+      :class="{ 'opacity-75': loading && !!state }"
+    >
+      <div class="flex min-w-0 flex-col gap-3.5 sm:gap-4.5">
+        <section id="now" class="flex min-w-0 flex-col gap-3.5 sm:gap-4.5" aria-labelledby="hero-title">
+          <template v-if="state">
+            <HeroStatus :state="state" />
+            <StatTiles :state="state" />
+            <FiringAlerts :state="state" />
+          </template>
+          <p v-else-if="failed" class="error-banner">Can't load the dashboard's data. Retrying every 30 seconds.</p>
         </section>
-      </template>
-    </div>
-    <div class="col side">
-      <AlertFeed id="feed" />
-    </div>
-  </main>
+        <template v-if="state">
+          <AppsList id="apps" :apps="state.apps" :error="state.errors.apps" />
+          <TrafficSection id="traffic" />
+          <section id="server" class="flex min-w-0 flex-col gap-3.5 sm:gap-4.5" aria-labelledby="server-title">
+            <ServerCard :state="state" />
+            <ContainerGroups :containers="state.containers" />
+            <div class="grid grid-cols-[minmax(0,1fr)] gap-3.5 sm:grid-cols-2 sm:gap-4.5">
+              <ServiceChips :units="state.units" :failed="state.failed_units" />
+              <PipelineChecks :checks="state.pipeline" />
+            </div>
+          </section>
+        </template>
+      </div>
+      <!-- The feed becomes a side panel, like a chat pane beside the dashboard. -->
+      <aside class="xl:sticky xl:top-21.5">
+        <AlertFeed id="feed" />
+      </aside>
+    </main>
+  </div>
   <TooltipLayer />
 </template>
-
-<style scoped>
-.layout {
-  max-width: 1440px; margin: 0 auto; padding: 14px 12px 40px;
-  display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr);
-  transition: opacity 0.2s;
-}
-.refreshing { opacity: 0.7; }
-.col, .block { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.split { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 720px) {
-  .layout { padding: 18px 20px 48px; gap: 18px; }
-  .col, .block { gap: 18px; }
-  .split { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
-}
-@media (min-width: 1180px) {
-  .layout { grid-template-columns: minmax(0, 1.35fr) minmax(380px, 1fr); align-items: start; }
-  .side { position: sticky; top: 104px; }
-}
-</style>

@@ -1,0 +1,5 @@
+/* The page's one stylesheet: Tailwind, the theme, and the page-wide rules.
+   Vite builds it into a single file served from the page's own origin. */
+@import "tailwindcss";
+@import "./tokens.css";
+@import "./base.css";

@@ -12,22 +12,23 @@
        📖 Runbook   — Fern 🌸
      Times are in Arthur's zone (WIB), not the server's.
 
-     Fern is the monitoring's name, with an anime girl's voice. Her line only
-     sets the mood: everything to act on is in the quotes and the runbook. */}}
+     Fern is the monitoring's name, with an anime girl's voice: calm and
+     short, a "~" or one emoji at most. Her line only sets the mood:
+     everything to act on is in the quotes and the runbook. */}}
 {{ define "telegram.sm.time" }}{{ date "Jan 2 15:04" (tz "Asia/Jakarta" .) }}{{ end }}
 
 {{/* Fern's line: by status, then severity, then the kind of alert. */}}
 {{ define "telegram.sm.fern" -}}
 {{ if ne .Status "firing" -}}
-Yatta~! ✨ It's all better now (｡•̀ᴗ-)✧ Thank you for waiting~
+All better now~ Thanks for waiting 🌸
 {{- else if ne .CommonLabels.severity "page" -}}
-Umm… no rush, but Fern noticed something~ 🍵 Look when you're free, okay?
+Nothing urgent. Have a look when you get a moment ☕
 {{- else if (index .Alerts 0).Labels.event_id -}}
-Halt! 🛡️ Fern caught this just now… please check it was you (・・;)
+I caught this just now. Was it you? 👀
 {{- else if .CommonLabels.app -}}
-Eeek! (≧Д≦) {{ .CommonLabels.app }} needs you right now! Fern can't fix it alone 💦
+{{ .CommonLabels.app }} needs you now. I can't fix this one on my own.
 {{- else -}}
-Eek! (；ﾟДﾟ) This one's urgent, please look right away! 💦
+This one's urgent. Please take a look now.
 {{- end }}
 {{- end }}
 

@@ -1,20 +1,22 @@
 <script setup lang="ts">
+import type { Tone } from "../../model/status";
+
 // A status is a shape, a color and a word together, never color alone:
 // a circle for good, a triangle for warning, a diamond for critical.
-export type Tone = "good" | "warning" | "critical" | "muted";
-defineProps<{ tone: Tone; label?: string }>();
+// `plain`: the label in medium weight, for a list of many.
+defineProps<{ tone: Tone; label?: string; plain?: boolean }>();
+
+const MARK: Record<Tone, string> = {
+  good: "size-2.5 rounded-full bg-good",
+  warning: "h-2.5 w-2.75 bg-warning [clip-path:polygon(50%_0,100%_100%,0_100%)]",
+  critical: "size-2.25 rotate-45 rounded-[2px] bg-critical",
+  muted: "size-2.5 rounded-full bg-axis",
+};
 </script>
 
 <template>
-  <span class="status" :class="tone"><span class="mark" aria-hidden="true" />{{ label }}</span>
+  <span class="inline-flex items-center gap-1.5 text-13 whitespace-nowrap"
+    :class="[plain ? 'font-medium' : 'font-semibold', { 'text-ink-2': tone === 'muted' }]">
+    <span class="flex-none forced-colors:forced-color-adjust-none" :class="MARK[tone]" aria-hidden="true" />{{ label }}
+  </span>
 </template>
-
-<style scoped>
-.status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 0.8125rem; white-space: nowrap; }
-.mark { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--axis); }
-.good .mark { background: var(--good); }
-.warning .mark { background: var(--warning); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); width: 11px; }
-.critical .mark { background: var(--critical); border-radius: 2px; transform: rotate(45deg); width: 9px; height: 9px; }
-.muted { color: var(--ink-2); }
-@media (forced-colors: active) { .mark { forced-color-adjust: none; } }
-</style>

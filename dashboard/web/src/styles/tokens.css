@@ -1,87 +1,135 @@
-/* Theme tokens. Palette: #928fbd lavender, #7e72a5 violet, #a0b6c1 mist,
-   #b2bfc7 fog, #3f3163 indigo. The palette dresses the page and draws every
-   single-series chart: its colors are too close to tell two series apart
-   (checked with the dataviz validator), so no chart puts two side by side.
-   Status (good, warning, critical) has its own fixed colors and always
-   comes with an icon and a word. Dark is its own set of steps, validated
-   against the dark surface, not an inversion. */
+/* Theme tokens, as Tailwind theme variables: `--color-surface` is
+   `bg-surface`, `text-surface` and so on. Palette: #928fbd lavender,
+   #7e72a5 violet, #a0b6c1 mist, #b2bfc7 fog, #3f3163 indigo. The palette
+   dresses the page and draws every single-series chart: its colors are too
+   close to tell two series apart (checked with the dataviz validator), so no
+   chart puts two side by side. Status (good, warning, critical) has its own
+   fixed colors and always comes with an icon and a word.
 
-:root {
-  color-scheme: light;
-  --brand: #3f3163;
-  --brand-ink: #ffffff;
-  --brand-ink-2: #c9c6e4;
-  --page: #eef0f5;
-  --surface: #ffffff;
-  --surface-2: #f5f4fa;
-  --ink: #221a3b;
-  --ink-2: #5e5a7a;
-  --line: #e6e4ef;
-  --axis: #c9c6d9;
-  --accent: #7e72a5;
-  --accent-wash: rgba(126, 114, 165, 0.12);
-  --track: #e4e1f0;
-  --link: #5b4f8a;
-  --focus: #7e72a5;
-  --good: #0aac23;
-  --warning: #fbb315;
-  --critical: #dc3c3d;
-  --good-wash: #e3f5e6;
-  --warning-wash: #fdf1d6;
-  --critical-wash: #fbe5e5;
-  --good-ink: #0b6b1c;
-  --warning-ink: #7a5300;
-  --critical-ink: #a32526;
-  --shadow: 0 1px 2px rgba(34, 26, 59, 0.06), 0 4px 16px rgba(34, 26, 59, 0.05);
-  --radius: 14px;
-}
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) {
-    color-scheme: dark;
-    --brand: #2c2350;
-    --brand-ink-2: #b9b6dc;
-    --page: #151127;
-    --surface: #1f1937;
-    --surface-2: #272043;
-    --ink: #eceaf6;
-    --ink-2: #aaa6cc;
-    --line: #2f2850;
-    --axis: #463d6e;
-    --accent: #928fbd;
-    --accent-wash: rgba(146, 143, 189, 0.16);
-    --track: #3a3262;
-    --link: #b9b6e0;
-    --focus: #a0b6c1;
-    --good-wash: rgba(10, 172, 35, 0.16);
-    --warning-wash: rgba(251, 179, 21, 0.14);
-    --critical-wash: rgba(220, 60, 61, 0.2);
-    --good-ink: #6fd97f;
-    --warning-ink: #ffd27a;
-    --critical-ink: #ffb3b3;
-    --shadow: none;
+   Dark is the default look: deep indigo panels on a near-black page with a
+   violet glow. Light is its own set of steps, not an inversion. useTheme
+   sets data-theme, resolving "auto" from the device.
+
+   `static`: every variable is written out, used by a class or not, so the
+   light theme below and the var() references in components always find
+   them. Tailwind's own colors, sizes and breakpoints are dropped: the page
+   uses these and nothing else. */
+
+@theme static {
+  --font-sans: "Plus Jakarta Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-page: #0e0c18;
+  --color-chrome: #14111e;
+  --color-surface: #1a1727;
+  --color-surface-2: #231f34;
+  --color-surface-3: #2c2742;
+  --color-edge: rgba(178, 191, 199, 0.08);
+  --color-ink: #eceaf6;
+  --color-ink-2: #a19dc0;
+  --color-ink-3: #79759a;
+  --color-line: rgba(178, 191, 199, 0.09);
+  --color-axis: #3b3558;
+  --color-accent: #928fbd;
+  --color-accent-strong: #c4c1ee;
+  --color-accent-wash: rgba(146, 143, 189, 0.14);
+  --color-track: #2d2846;
+  --color-link: #bdb9e8;
+  --color-focus: #a0b6c1;
+  --color-hero-ink: #ffffff;
+  --color-hero-ink-2: rgba(255, 255, 255, 0.78);
+  /* The map: no views, then one lavender ramp, dim to bright. */
+  --color-map-empty: #241f34;
+  --color-map-low: #5d54a3;
+  --color-map-high: #e2e0fb;
+  --color-map-edge: #1a1727;
+  --color-good: #2fbf4a;
+  --color-warning: #fbb315;
+  --color-critical: #e5484d;
+  --color-good-wash: rgba(47, 191, 74, 0.14);
+  --color-warning-wash: rgba(251, 179, 21, 0.13);
+  --color-critical-wash: rgba(229, 72, 77, 0.17);
+  --color-good-ink: #7fe08f;
+  --color-warning-ink: #ffd27a;
+  --color-critical-ink: #ffb1b3;
+
+  /* Cards, and the panels inside them. */
+  --radius-card: 18px;
+  --radius-inner: 12px;
+
+  /* Font sizes, named by their size in px; the line height is inherited. */
+  --text-*: initial;
+  --text-11: 0.6875rem;
+  --text-12: 0.75rem;
+  --text-13: 0.8125rem;
+  --text-14: 0.875rem;
+  --text-15: 0.9375rem;
+  --text-16: 1rem;
+  --text-18: 1.125rem;
+  --text-20: 1.25rem;
+  --text-21: 1.3125rem;
+  --text-24: 1.5rem;
+  --text-28: 1.75rem;
+  --text-30: 1.875rem;
+
+  /* sm: tablet and up; lg: the nav becomes a rail; xl: the feed a side panel. */
+  --breakpoint-*: initial;
+  --breakpoint-sm: 720px;
+  --breakpoint-md: 900px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1320px;
+
+  --animate-spin: spin 0.8s linear infinite;
+  @keyframes spin {
+    to { transform: rotate(360deg); }
   }
 }
-:root[data-theme="dark"] {
+
+/* What isn't a single color: gradients and shadows, read with
+   bg-[image:var(--hero)] and shadow-card. */
+:root {
   color-scheme: dark;
-  --brand: #2c2350;
-  --brand-ink-2: #b9b6dc;
-  --page: #151127;
-  --surface: #1f1937;
-  --surface-2: #272043;
-  --ink: #eceaf6;
-  --ink-2: #aaa6cc;
-  --line: #2f2850;
-  --axis: #463d6e;
-  --accent: #928fbd;
-  --accent-wash: rgba(146, 143, 189, 0.16);
-  --track: #3a3262;
-  --link: #b9b6e0;
-  --focus: #a0b6c1;
-  --good-wash: rgba(10, 172, 35, 0.16);
-  --warning-wash: rgba(251, 179, 21, 0.14);
-  --critical-wash: rgba(220, 60, 61, 0.2);
-  --good-ink: #6fd97f;
-  --warning-ink: #ffd27a;
-  --critical-ink: #ffb3b3;
-  --shadow: none;
+  --glow: radial-gradient(1100px 520px at 70% 115%, rgba(126, 114, 165, 0.3), transparent 70%),
+    radial-gradient(800px 420px at -10% -10%, rgba(63, 49, 99, 0.45), transparent 70%);
+  /* The status card: indigo when all is well, warmer when it needs a look. */
+  --hero: linear-gradient(135deg, #7e72a5 0%, #4b3d7a 55%, #3f3163 100%);
+  --hero-warning: linear-gradient(135deg, #8a6d2e 0%, #5b4a3a 50%, #3f3163 100%);
+  --hero-critical: linear-gradient(135deg, #a8383d 0%, #6e2f4f 50%, #3f3163 100%);
+  --card-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --glow: radial-gradient(1100px 520px at 70% 115%, rgba(146, 143, 189, 0.26), transparent 70%);
+  --card-shadow: 0 1px 2px rgba(34, 26, 59, 0.06), 0 6px 20px rgba(34, 26, 59, 0.06);
+  --color-page: #eceef5;
+  --color-chrome: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-2: #f4f3f9;
+  --color-surface-3: #e9e7f3;
+  --color-edge: rgba(63, 49, 99, 0.08);
+  --color-ink: #221a3b;
+  --color-ink-2: #5e5a7a;
+  --color-ink-3: #8a86a6;
+  --color-line: #e7e5ef;
+  --color-axis: #c9c6d9;
+  --color-accent: #7e72a5;
+  --color-accent-strong: #3f3163;
+  --color-accent-wash: rgba(126, 114, 165, 0.12);
+  --color-track: #e4e1f0;
+  --color-link: #5b4f8a;
+  --color-focus: #7e72a5;
+  --color-map-empty: #e6e4ee;
+  --color-map-low: #c9c5e4;
+  --color-map-high: #3f3163;
+  --color-map-edge: #ffffff;
+  --color-good: #0aac23;
+  --color-critical: #dc3c3d;
+  --color-good-wash: #e3f5e6;
+  --color-warning-wash: #fdf1d6;
+  --color-critical-wash: #fbe5e5;
+  --color-good-ink: #0b6b1c;
+  --color-warning-ink: #7a5300;
+  --color-critical-ink: #a32526;
 }

@@ -53,5 +53,9 @@ class Telegram:
         except TypeError, KeyError, ValueError:
             raise TelegramError("sendMessage gave no message id") from None
 
+    def pin(self, message_id: int) -> None:
+        """Pins quietly. Deleting the message later takes its pin with it."""
+        self._call("pinChatMessage", {"message_id": message_id, "disable_notification": True})
+
     def delete(self, message_id: int) -> None:
         self._call("deleteMessage", {"message_id": message_id})

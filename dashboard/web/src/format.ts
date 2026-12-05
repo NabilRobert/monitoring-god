@@ -63,6 +63,19 @@ export const spaced = (name: string): string =>
 export const safeUrl = (url: string | undefined): string | undefined =>
   url?.startsWith("https://") ? url : undefined;
 
+const regions = new Intl.DisplayNames(["en"], { type: "region" });
+/** "ID" -> "Indonesia". Cloudflare's own codes (XX unknown, T1 Tor) and
+ * anything else unknown keep a plain word. */
+export function countryName(code: string): string {
+  if (code === "T1") return "Tor";
+  if (!/^[A-Z]{2}$/.test(code) || code === "XX") return "Unknown";
+  try {
+    return regions.of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
 export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export type Level = "" | "warning" | "critical";
@@ -70,3 +83,6 @@ export function level(ratio: number | null | undefined, warn = 0.8, crit = 0.95)
   if (ratio == null) return "";
   return ratio >= crit ? "critical" : ratio >= warn ? "warning" : "";
 }
+
+/** A fact pill's tone: worth a look, or a problem. */
+export type PillTone = "" | "warn" | "bad";

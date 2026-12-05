@@ -1,18 +1,19 @@
 <script setup lang="ts">
-defineProps<{ label: string; value: string; tone?: "" | "warn" | "bad" }>();
+import type { PillTone } from "../../format";
+
+// A label and a value in a pill. --pill-bg lets a parent on a tinted panel
+// keep it visible.
+withDefaults(defineProps<{ label: string; value: string; tone?: PillTone }>(), { tone: "" });
+
+const TONES: Record<PillTone, string> = {
+  "": "bg-[color:var(--pill-bg,var(--color-surface-2))] text-ink-2",
+  warn: "bg-warning-wash text-warning-ink",
+  bad: "bg-critical-wash text-critical-ink",
+};
 </script>
 
 <template>
-  <span class="fact" :class="tone">{{ label }} <b>{{ value }}</b><slot /></span>
+  <span class="inline-flex items-center gap-1.5 rounded-full px-2.25 py-0.75 text-12 whitespace-nowrap" :class="TONES[tone]">
+    {{ label }} <b class="font-semibold" :class="{ 'text-ink': !tone }">{{ value }}</b><slot />
+  </span>
 </template>
-
-<style scoped>
-.fact {
-  font-size: 0.75rem; background: var(--surface-2); border-radius: 999px; padding: 3px 9px;
-  color: var(--ink-2); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;
-}
-b { color: var(--ink); font-weight: 600; }
-.warn { background: var(--warning-wash); color: var(--warning-ink); }
-.bad { background: var(--critical-wash); color: var(--critical-ink); }
-.warn b, .bad b { color: inherit; }
-</style>
