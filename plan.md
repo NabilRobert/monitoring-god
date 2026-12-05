@@ -149,7 +149,7 @@ below.
    dashboard, in the chat. **Built.**
 3. **`/traffic`, `/logins`:** nice to have. **Built.**
 4. **`/silence`, `/silences`, `/unsilence`:** last, and only if Arthur wants
-   them (see the rules below).
+   them (see the rules below). **Built.**
 
 Each step ships on its own. Every read command reuses what the dashboard
 already works out (`dashboard/web/src/model/` has the same logic for the
@@ -192,4 +192,4 @@ page), so the chat and the page never disagree.
    it, the two would steal each other's messages, and Fern needs her own
    bot.
 4. **Silences from the phone:** yes, or leave them to `amtool` on the
-   server?
+   server? *Yes, decided 2026-12-05: built with the rules above.*

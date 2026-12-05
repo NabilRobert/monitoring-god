@@ -2,16 +2,20 @@
 she answers, what she says, and what a button tap does. No network: a
 Telegram that records, and a state and prober that answer from the test."""
 
+import json
+import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
-from gate import bot, replies
+from gate import bot, replies, silences
 from gate.bot import MAX_AGE_S, Bot, BotConfig, Sources, parse_command
 from gate.lookup import Probe, SourceDown, parse_probe
+from gate.silences import Request
 from gate.telegram import Buttons, Telegram, TelegramError, keyboard
 
 WIB = timezone(timedelta(hours=7), "WIB")
@@ -124,6 +128,11 @@ class World:
     details: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
     login_items: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
     asked: list[str] = field(default_factory=list[str])
+    # Alertmanager's silences, and the alert names the rules define.
+    am: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    names: set[str] = field(
+        default_factory=lambda: {"AppDown", "SudoCommand", "SSHLogin", "FernHeartbeat"}
+    )
 
     def sources(self) -> Sources:
         return Sources(
@@ -132,7 +141,38 @@ class World:
             feed=self.read_feed,
             traffic=self.read_traffic,
             logins=self.read_logins,
+            silences=self.read_silences,
+            silence=self.add_silence,
+            unsilence=self.expire,
+            alert_names=self.read_names,
         )
+
+    def _am(self) -> None:
+        if self.broken == "am":
+            raise SourceDown("Alertmanager didn't answer (URLError)")
+
+    def read_silences(self) -> list[dict[str, Any]]:
+        self._am()
+        return [dict(x) for x in self.am]
+
+    def add_silence(self, r: Request, now: float) -> float:
+        self._am()
+        until = now + r.seconds
+        self.am.append(
+            silence_row(f"new{len(self.am)}", r.alert, until, comment=r.why, by="Fern (Telegram)")
+        )
+        return until
+
+    def expire(self, silence_id: str) -> None:
+        self._am()
+        for x in self.am:
+            if x["id"] == silence_id:
+                x["status"] = {"state": "expired"}
+
+    def read_names(self) -> set[str]:
+        if self.broken == "vmalert":
+            raise SourceDown("vmalert didn't answer (URLError)")
+        return self.names
 
     def read_traffic(self, site: str) -> dict[str, Any]:
         if self.broken == "traffic":
@@ -171,6 +211,9 @@ class Rig:
     tg: FakeTelegram
     rotator: FakeRotator
     world: World
+
+    def bot_pending(self) -> dict[int, Any]:
+        return self.bot._pending  # pyright: ignore[reportPrivateUsage]
 
     def say(self, text: str, *, sender: int = CHAT, chat: int = CHAT, age: float = 1) -> None:
         self.bot.handle(
@@ -271,15 +314,15 @@ def test_help_lists_each_command_built_and_answers_anything_unknown(rig: Rig) ->
     for command, _ in replies.COMMANDS:
         assert command == "help" or f"/{command} " in help_text, command
     assert "/check list" in help_text and "<b>Something fired</b>" in help_text
-    # Only what's built: step 4's silences aren't offered yet.
-    assert "/silence" not in help_text and "<b>Visitors</b>" in help_text
+    # Every step is built: each group of the plan is there.
+    assert "<b>Visitors</b>" in help_text and "<b>Quiet</b>" in help_text
 
 
 def test_the_command_menu_is_set_on_start_and_a_refusal_is_not_fatal(rig: Rig) -> None:
     rig.bot.start()
     assert [c for c, _ in rig.tg.commands] == [
         "status", "ping", "alerts", "feed", "apps", "check", "server", "containers", "traffic",
-        "logins", "login", "help"
+        "logins", "login", "silence", "silences", "unsilence", "help"
     ]  # fmt: skip
     assert all(len(d) <= 256 for _, d in rig.tg.commands)
 
@@ -522,8 +565,8 @@ def test_a_failed_login_send_keeps_the_old_one(rig: Rig) -> None:
 
 
 def test_an_unknown_button_is_acknowledged_and_ignored(rig: Rig) -> None:
-    rig.tap("silence:3")
-    assert rig.tg.taps == ["tap-silence:3"] and rig.tg.edits == [] and rig.tg.sent == []
+    rig.tap("nonsense:3")
+    assert rig.tg.taps == ["tap-nonsense:3"] and rig.tg.edits == [] and rig.tg.sent == []
 
 
 # ---- /ping ----
@@ -912,6 +955,229 @@ def test_logins_beyond_the_cap_point_to_the_dashboard(rig: Rig) -> None:
     assert lines[0] == "<b>Logins and sudo, last 24 h</b> · 35"
     assert len(lines) == 1 + replies.LOGINS_MAX + 1
     assert lines[1].endswith("login 34") and lines[-1] == "… 5 more on the dashboard"
+
+
+# ---- /silence, /silences, /unsilence ----
+
+
+def silence_row(sid: str, alert: str, until: float, **more: Any) -> dict[str, Any]:
+    """A silence as Alertmanager lists it: comment, by, state_ and matchers optional."""
+    matcher = {"name": "alertname", "value": alert, "isRegex": False, "isEqual": True}
+    return {
+        "id": sid,
+        "status": {"state": more.get("state_", "active")},
+        "matchers": more.get("matchers") or [matcher],
+        "endsAt": datetime.fromtimestamp(until, UTC).isoformat().replace("+00:00", ".123456789Z"),
+        "comment": more.get("comment", ""),
+        "createdBy": more.get("by", ""),
+    }
+
+
+def test_silence_asks_first_then_silences_one_alert(rig: Rig) -> None:
+    rig.say("/silence sudocommand 1h30m apt <upgrade>")
+    text, buttons = rig.tg.sent[0]
+    assert text == (
+        "Silence <b>SudoCommand</b> for 1 h 30 min (apt &lt;upgrade&gt;)? It isn't firing now."
+    )
+    assert buttons == [[("Silence", "silence:yes"), ("Cancel", "silence:no")]]
+    assert rig.world.am == []
+    rig.tap("silence:yes", message_id=1, age=30)
+    assert rig.tg.edits == [
+        (1, "Silenced SudoCommand until Dec 5 11:30. /silences to end it early~", [])
+    ]
+    made = rig.world.am[0]
+    assert made["matchers"] == [
+        {"name": "alertname", "value": "SudoCommand", "isRegex": False, "isEqual": True}
+    ]
+    assert made["comment"] == "apt <upgrade>"
+    # The button works once.
+    rig.tap("silence:yes", message_id=1)
+    assert rig.tg.edits[1][1] == silences.SILENCE_EXPIRED and len(rig.world.am) == 1
+
+
+def test_silence_says_when_the_alert_fires_now(rig: Rig) -> None:
+    rig.world.state = state(firing=[alert("AppDown", app="shop")])
+    rig.say("/silence AppDown 30m")
+    rig.world.broken = "state"
+    rig.say("/silence AppDown 30m")
+    assert rig.tg.texts() == [
+        "Silence <b>AppDown</b> for 30 min? It's firing now.",
+        "Silence <b>AppDown</b> for 30 min?",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("typed", "said"),
+    [
+        ("", silences.USAGE),
+        ("SudoCommand", silences.USAGE),
+        ("FernHeartbeat 1h", "I won't silence FernHeartbeat"),
+        ("fernheartbeat 1h", "I won't silence FernHeartbeat"),
+        ("SudoComand 1h", "I don't know an alert called SudoComand. I know:\nAppDown, SSHLogin, SudoCommand"),
+        ("SudoCommand soon", "I can't read soon as a time"),
+        ("SudoCommand 25h", "A silence from here lasts 5 minutes to 24 hours."),
+        ("SudoCommand 1m", "A silence from here lasts 5 minutes to 24 hours."),
+    ],
+)  # fmt: skip
+def test_silence_refuses_what_the_rules_do_not_allow(rig: Rig, typed: str, said: str) -> None:
+    rig.say(f"/silence {typed}".strip())
+    text, buttons = rig.tg.sent[0]
+    assert text.startswith(said) and buttons == []
+    assert rig.bot_pending() == {}
+
+
+def test_silence_cancel_an_old_button_and_one_from_before_a_restart(rig: Rig) -> None:
+    rig.say("/silence SSHLogin 2h")
+    rig.tap("silence:no", message_id=1)
+    rig.say("/silence SSHLogin 2h")
+    rig.tap("silence:yes", message_id=2, age=MAX_AGE_S + 1)
+    rig.tap("silence:yes", message_id=77)
+    assert [e[1] for e in rig.tg.edits] == [
+        silences.SILENCE_CANCELLED,
+        silences.SILENCE_EXPIRED,
+        silences.SILENCE_EXPIRED,
+    ]
+    assert rig.world.am == []
+
+
+def test_silence_when_vmalert_or_alertmanager_is_down(rig: Rig) -> None:
+    rig.world.broken = "vmalert"
+    rig.say("/silence SSHLogin 2h")
+    rig.world.broken = ""
+    rig.say("/silence SSHLogin 2h")
+    rig.world.broken = "am"
+    rig.tap("silence:yes", message_id=2)
+    assert rig.tg.texts()[0].startswith("I can't tell right now: vmalert didn't answer")
+    assert rig.tg.edits[0][1].startswith("I can't tell right now: Alertmanager didn't answer")
+
+
+def test_silences_lists_the_live_ones_ending_soonest_first(rig: Rig) -> None:
+    rig.world.am = [
+        silence_row("bbbb-2", "SudoCommand", NOW + 7200, comment="upgrades", by="Fern (Telegram)"),
+        silence_row("aaaa-1", "", NOW + 600, by="arthur", matchers=[
+            {"name": "app", "value": "pitstop-.*", "isRegex": True, "isEqual": True},
+            {"name": "severity", "value": "page", "isRegex": False, "isEqual": False},
+        ]),
+        silence_row("cccc-3", "AppDown", NOW - 60, state_="expired"),
+    ]  # fmt: skip
+    rig.say("/silences")
+    text, buttons = rig.tg.sent[0]
+    assert text.splitlines() == [
+        "<b>Silenced now</b> · 2",
+        "1. <b>app=~pitstop-.*, severity!=page</b> · until Dec 5 10:10 · by arthur",
+        "2. <b>SudoCommand</b> · until Dec 5 12:00 · upgrades · by Fern (Telegram)",
+    ]
+    assert buttons == [[("Unsilence 1", "unsilence:aaaa-1"), ("Unsilence 2", "unsilence:bbbb-2")]]
+
+
+def test_silences_when_nothing_is_silenced_or_alertmanager_is_down(rig: Rig) -> None:
+    rig.say("/silences")
+    rig.world.broken = "am"
+    rig.say("/silences")
+    assert rig.tg.texts()[0] == "Nothing is silenced. Every alert comes through~"
+    assert rig.tg.texts()[1].startswith("I can't tell right now: Alertmanager didn't answer")
+
+
+def test_unsilence_by_number_or_id(rig: Rig) -> None:
+    rig.world.am = [
+        silence_row("aaaa-1", "AppDown", NOW + 600),
+        silence_row("bbbb-2", "SudoCommand", NOW + 7200),
+    ]
+    rig.say("/unsilence 2")
+    rig.say("/unsilence aaaa")
+    rig.say("/unsilence 5")
+    rig.say("/unsilence aa")
+    rig.say("/unsilence")
+    assert rig.tg.texts() == [
+        "Unsilenced SudoCommand. Its alerts come through again.",
+        "Unsilenced AppDown. Its alerts come through again.",
+        "There's no silence 5 now. /silences lists them.",
+        "There's no silence aa now. /silences lists them.",
+        "Say which: /unsilence 1, as /silences numbers them.",
+    ]
+    assert [x["status"]["state"] for x in rig.world.am] == ["expired", "expired"]
+
+
+def test_an_unsilence_button_ends_it_and_refreshes_the_list_in_place(rig: Rig) -> None:
+    rig.world.am = [
+        silence_row("aaaa-1", "AppDown", NOW + 600),
+        silence_row("bbbb-2", "SudoCommand", NOW + 7200),
+    ]
+    rig.tap("unsilence:aaaa-1", message_id=5)
+    rig.tap("unsilence:aaaa-1", message_id=5)
+    (_, first, buttons), (_, second, _) = rig.tg.edits
+    assert first.splitlines()[0] == "Unsilenced AppDown. Its alerts come through again."
+    assert "1. <b>SudoCommand</b>" in first
+    assert buttons == [[("Unsilence 1", "unsilence:bbbb-2")]]
+    assert second.startswith("There's no silence from that button now.")
+
+
+def test_durations_are_read_and_said_plainly() -> None:
+    read = silences.parse_duration
+    assert [read(t) for t in ("30m", "1h", "2h30m", "1d", "90M")] == [1800, 3600, 9000, 86400, 5400]
+    assert [read(t) for t in ("", "h", "1.5h", "-1h", "1 h", "1m1h")] == [None] * 6
+    assert [silences.spoken(t) for t in (300, 5400, 86400)] == ["5 min", "1 h 30 min", "24 h"]
+
+
+class FakeAlertmanager(BaseHTTPRequestHandler):
+    """Records each call; answers as Alertmanager and vmalert do."""
+
+    calls: ClassVar[list[tuple[str, str, Any]]] = []
+
+    def _answer(self, body: Any) -> None:
+        raw = json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self) -> None:
+        self.calls.append(("GET", self.path, None))
+        if self.path == "/api/v1/rules":
+            rules = [
+                {"name": "AppDown", "type": "alerting"},
+                {"name": "app:availability", "type": "recording"},
+            ]
+            self._answer({"data": {"groups": [{"rules": rules}]}})
+        else:
+            self._answer([silence_row("x", "AppDown", NOW)])
+
+    def do_POST(self) -> None:
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.calls.append(("POST", self.path, body))
+        self._answer({"silenceID": "new"})
+
+    def do_DELETE(self) -> None:
+        self.calls.append(("DELETE", self.path, None))
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+def test_the_alertmanager_client_speaks_its_api() -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FakeAlertmanager)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        am = silences.Alertmanager(url)
+        assert [x["id"] for x in am.silences()] == ["x"]
+        until = am.silence(Request("SudoCommand", 3600, ""), NOW)
+        am.expire("ab/c")
+        assert silences.rule_names(url) == {"AppDown"} | silences.SECURITY_ALERTS
+    finally:
+        server.shutdown()
+    assert until == NOW + 3600
+    post = FakeAlertmanager.calls[1]
+    assert post[:2] == ("POST", "/api/v2/silences")
+    assert post[2]["createdBy"] == "Fern (Telegram)" and post[2]["comment"] == "from Telegram"
+    assert post[2]["startsAt"] == "2026-12-05T03:00:00+00:00"
+    assert post[2]["endsAt"] == "2026-12-05T04:00:00+00:00"
+    assert FakeAlertmanager.calls[2][:2] == ("DELETE", "/api/v2/silence/ab%2Fc")
+    with pytest.raises(SourceDown, match="Alertmanager didn't answer"):
+        silences.Alertmanager("http://127.0.0.1:1").silences()
 
 
 # ---- The loop ----

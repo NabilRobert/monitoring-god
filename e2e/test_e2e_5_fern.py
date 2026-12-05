@@ -92,7 +92,7 @@ def test_fern_puts_her_commands_in_the_chat_menu(stack: object) -> None:
     assert body["scope"] == {"type": "chat", "chat_id": str(CHAT_ID)}
     assert [c["command"] for c in body["commands"]] == [
         "status", "ping", "alerts", "feed", "apps", "check", "server", "containers", "traffic",
-        "logins", "login", "help"
+        "logins", "login", "silence", "silences", "unsilence", "help"
     ]  # fmt: skip
 
 
@@ -184,6 +184,38 @@ def test_logins_lists_an_ssh_login_fern_just_sent(stack: object) -> None:
     wait_for("SSH login: loginstest (publickey) from 203.0.113.9")
     text = until_reply("/logins", "· SSH login: loginstest", timeout=60)
     assert text.startswith("<b>Logins and sudo, last 24 h</b>")
+
+
+def am_silences() -> list[dict[str, Any]]:
+    """Alertmanager's own list, asked from inside the stack."""
+    raw = compose(
+        "exec", "-T", "vector", "wget", "-q", "-O", "-", "http://alertmanager:9093/api/v2/silences"
+    )
+    rows: list[dict[str, Any]] = json.loads(raw)
+    return rows
+
+
+def test_silence_asks_first_then_alertmanager_holds_it_and_a_tap_ends_it(stack: object) -> None:
+    say("/silence SudoCommand 1h e2e check")
+    ask = sent_id("Silence <b>SudoCommand</b> for 1 h (e2e check)?")
+    tap("silence:yes", ask)
+    wait_for_call("editMessageText", "Silenced SudoCommand until")
+    live = [x for x in am_silences() if x["status"]["state"] == "active"]
+    assert [(x["matchers"][0]["value"], x["createdBy"], x["comment"]) for x in live] == [
+        ("SudoCommand", "Fern (Telegram)", "e2e check")
+    ]
+    say("/silences")
+    listing = wait_for_call("sendMessage", "<b>Silenced now</b> · 1")
+    button = listing["body"]["reply_markup"]["inline_keyboard"][0][0]
+    assert button["text"] == "Unsilence 1"
+    tap(button["callback_data"], int(listing["result"]["message_id"]))
+    wait_for_call("editMessageText", "Unsilenced SudoCommand.")
+    assert not [x for x in am_silences() if x["status"]["state"] == "active"]
+
+
+def test_fern_never_silences_her_heartbeat(stack: object) -> None:
+    say("/silence FernHeartbeat 1h")
+    wait_for_call("sendMessage", "I won't silence FernHeartbeat")
 
 
 def test_a_stranger_and_an_old_message_get_no_answer(stack: object) -> None:
