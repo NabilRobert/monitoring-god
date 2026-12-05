@@ -44,6 +44,8 @@ question Arthur has about the server, in one short message.
 | Command | Answers with | Reads from | |
 |---|---|---|---|
 | `/traffic` | Page views per site in the last 24 h, and the three countries most visitors came from. The rest (errors, speed, bots, other ranges) stays on the dashboard | the dashboard's traffic counts | Read |
+| `/traffic <site>` | One site in the last 24 h: page views, visitors, server errors, the slowest 5%, its top 3 pages and countries. `/traffic shop` works as well as `/traffic shop.example.org`: the first part of the name is enough. An unknown name gets the list below | the dashboard's traffic counts | Read |
+| `/traffic list` | The sites with traffic counted, one per line | the dashboard's traffic counts | Read |
 
 ### "Who's been on the server?"
 
@@ -90,6 +92,8 @@ Server
 
 Visitors
 /traffic — page views per site today, and the top countries
+/traffic shop — one site today: views, visitors, errors, speed, top pages
+/traffic list — the site names I count
 
 On the server
 /logins 7d — SSH logins and sudo alerts in the last 7 days (24h if you leave it out)
