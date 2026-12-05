@@ -6,9 +6,10 @@ import { usePolling } from "./usePolling";
 // The server caches each range for a minute: asking more often gains nothing.
 const EVERY_MS = 60_000;
 
-/** The Traffic section's data for the chosen range, polled. */
-export function useTraffic() {
-  const range = ref<FeedRange>("7d");
+/** The traffic counts for the chosen range, polled: the Traffic page's
+ * (7 days to start), and the Apps page's (24 h, beside the probes). */
+export function useTraffic(initial: FeedRange = "7d") {
+  const range = ref<FeedRange>(initial);
   const traffic = ref<Traffic | null>(null);
   const failed = ref(false);
 
