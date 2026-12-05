@@ -13,19 +13,12 @@ const ranges: { value: FeedRange; label: string }[] = [
 </script>
 
 <template>
-  <div class="seg" role="radiogroup" aria-label="Range">
-    <label v-for="r in ranges" :key="r.value">
-      <input v-model="range" type="radio" :name="name" :value="r.value" />
-      <span>{{ r.label }}</span>
+  <div class="inline-flex rounded-[10px] bg-surface-2 p-0.75" role="radiogroup" aria-label="Range">
+    <label v-for="r in ranges" :key="r.value" class="relative">
+      <input v-model="range" class="peer absolute inset-0 m-0 cursor-pointer opacity-0" type="radio" :name="name" :value="r.value" />
+      <span
+        class="block rounded-lg px-2.75 py-1.25 text-13 font-[550] text-ink-2 peer-checked:bg-surface peer-checked:text-ink peer-checked:shadow-card peer-focus-visible:outline-3 peer-focus-visible:outline-focus"
+      >{{ r.label }}</span>
     </label>
   </div>
 </template>
-
-<style scoped>
-.seg { display: inline-flex; background: var(--surface-2); border-radius: 10px; padding: 3px; }
-label { position: relative; }
-input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-span { display: block; padding: 5px 11px; border-radius: 8px; font-size: 0.8125rem; font-weight: 550; color: var(--ink-2); }
-input:checked + span { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
-input:focus-visible + span { outline: 3px solid var(--focus); }
-</style>

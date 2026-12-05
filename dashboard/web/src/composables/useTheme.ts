@@ -16,7 +16,7 @@ watchEffect(() => {
   const resolved = theme.value === "auto" ? (deviceLight.value ? "light" : "dark") : theme.value;
   root.dataset.theme = resolved;
   localStorage.setItem(KEY, theme.value);
-  const chrome = getComputedStyle(root).getPropertyValue("--chrome").trim();
+  const chrome = getComputedStyle(root).getPropertyValue("--color-chrome").trim();
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", chrome || "#14111e");
 });
 

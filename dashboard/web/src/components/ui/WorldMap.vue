@@ -3,25 +3,20 @@ import { computed } from "vue";
 import { hideTooltip, showTooltip } from "../../composables/useTooltip";
 import { countryName } from "../../format";
 import { HEIGHT, SHAPES, WIDTH } from "../../geo/worldShapes";
+import { rampPercent } from "../../model/charts";
 import type { TrafficCountry } from "../../types";
 
 // Page views by country, one lavender ramp from dim to bright; countries
-// with none stay the empty color. A log scale, so one busy country doesn't
-// wash the rest out. The country list beside it is the same data as text.
+// with none stay the empty color. The country list beside it is the same
+// data as text.
 const props = defineProps<{ countries: TrafficCountry[] }>();
 
 const views = computed(() => new Map(props.countries.map((c) => [c.country, c.views])));
 const peak = computed(() => Math.max(1, ...props.countries.map((c) => c.views)));
 
-function share(v: number): number {
-  return Math.log1p(v) / Math.log1p(peak.value);
-}
-
 function fill(code: string): string | undefined {
   const v = views.value.get(code);
-  if (!v) return undefined;
-  const pct = Math.round(15 + share(v) * 85);
-  return `color-mix(in oklab, var(--map-high) ${pct}%, var(--map-low))`;
+  return v ? `color-mix(in oklab, var(--color-map-high) ${rampPercent(v, peak.value)}%, var(--color-map-low))` : undefined;
 }
 
 function tip(code: string, e: PointerEvent): void {
@@ -36,36 +31,23 @@ const summary = computed(() => {
 </script>
 
 <template>
-  <figure class="map">
-    <svg :viewBox="`0 0 ${WIDTH} ${HEIGHT}`" role="img" :aria-label="summary">
+  <figure class="m-0 flex min-w-0 flex-col gap-2.5">
+    <svg class="block h-auto w-full" :viewBox="`0 0 ${WIDTH} ${HEIGHT}`" role="img" :aria-label="summary">
       <path
         v-for="s in SHAPES"
         :key="s.key"
         :d="s.d"
-        :class="{ seen: views.has(s.code) }"
+        class="fill-map-empty stroke-map-edge stroke-[0.6] transition-[filter] duration-120 forced-colors:forced-color-adjust-none"
+        :class="{ 'cursor-pointer hover:brightness-[1.18]': views.has(s.code) }"
         :style="{ fill: fill(s.code) }"
         @pointermove="views.has(s.code) && tip(s.code, $event)"
         @pointerleave="hideTooltip"
       />
     </svg>
-    <figcaption class="legend">
+    <figcaption class="flex items-center gap-2 text-11 text-ink-2">
       <span>fewer</span>
-      <i aria-hidden="true" />
+      <i class="h-2 w-30 rounded-full bg-linear-to-r from-[color-mix(in_oklab,var(--color-map-high)_15%,var(--color-map-low))] to-map-high" aria-hidden="true" />
       <span>more page views</span>
     </figcaption>
   </figure>
 </template>
-
-<style scoped>
-.map { margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-svg { display: block; width: 100%; height: auto; }
-path { fill: var(--map-empty); stroke: var(--map-edge); stroke-width: 0.6; transition: filter 0.12s; }
-path.seen { cursor: pointer; }
-path.seen:hover { filter: brightness(1.18); }
-.legend { display: flex; align-items: center; gap: 8px; font-size: 0.6875rem; color: var(--ink-2); }
-.legend i {
-  width: 120px; height: 8px; border-radius: 999px;
-  background: linear-gradient(90deg, color-mix(in oklab, var(--map-high) 15%, var(--map-low)), var(--map-high));
-}
-@media (forced-colors: active) { path { forced-color-adjust: none; } }
-</style>

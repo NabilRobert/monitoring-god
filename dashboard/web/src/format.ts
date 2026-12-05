@@ -83,3 +83,6 @@ export function level(ratio: number | null | undefined, warn = 0.8, crit = 0.95)
   if (ratio == null) return "";
   return ratio >= crit ? "critical" : ratio >= warn ? "warning" : "";
 }
+
+/** A fact pill's tone: worth a look, or a problem. */
+export type PillTone = "" | "warn" | "bad";

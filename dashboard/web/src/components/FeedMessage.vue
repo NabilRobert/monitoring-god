@@ -1,84 +1,61 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { safeUrl, spaced, wib, wibIso } from "../format";
+import { messageContext, messageKind, type MessageKind, sortedLabels, splitAlerts } from "../model/feed";
 import type { FeedMessage } from "../types";
 
 // One Telegram message, laid out like deploy/alertmanager/templates/telegram.tmpl:
 // headline, context line, one bullet per alert, the runbook.
 const props = defineProps<{ message: FeedMessage }>();
 
-const kind = computed(() => {
-  if (props.message.status === "resolved") return "resolved";
-  return props.message.commonLabels.severity === "page" ? "page" : "ticket";
-});
+const EDGE: Record<MessageKind, string> = { page: "border-l-critical", ticket: "border-l-warning", resolved: "border-l-good" };
+const BADGE: Record<MessageKind, string> = {
+  page: "bg-critical-wash text-critical-ink",
+  ticket: "bg-warning-wash text-warning-ink",
+  resolved: "bg-good-wash text-good-ink",
+};
+
+const kind = computed(() => messageKind(props.message));
 const labels = computed(() => props.message.commonLabels);
-const context = computed(() => {
-  const l = labels.value;
-  const n = props.message.alerts.length;
-  return [l.host, l.app, l.user && `user ${l.user}`, n > 1 && `${n} alerts`].filter(Boolean).join(" · ");
-});
-const firing = computed(() => props.message.alerts.filter((a) => a.status === "firing"));
-const resolved = computed(() => props.message.alerts.filter((a) => a.status === "resolved"));
+const context = computed(() => messageContext(props.message));
+const alerts = computed(() => splitAlerts(props.message));
 const runbook = computed(() => safeUrl(props.message.alerts[0]?.annotations.runbook_url));
-const sortedLabels = computed(() => Object.entries(labels.value).sort(([a], [b]) => a.localeCompare(b)));
 const sentAt = computed(() => props.message.received_at * 1000);
+
+const bullet = "relative pl-3.5 text-14 wrap-anywhere before:absolute before:left-0.5 before:text-ink-2";
+const when = "block text-12 text-ink-2";
 </script>
 
 <template>
-  <li class="msg" :class="kind">
-    <div class="head">
-      <span class="badge" :class="kind">{{ kind.toUpperCase() }}</span>
-      <span class="title">{{ spaced(labels.alertname ?? "Alert") }}</span>
-      <time :datetime="new Date(sentAt).toISOString()" title="Sent to Telegram (WIB)">{{ wib(sentAt) }}</time>
+  <li class="grid gap-1 rounded-xl border-l-4 bg-surface-2 px-3 py-2.5" :class="EDGE[kind]">
+    <div class="flex flex-wrap items-baseline gap-2">
+      <span class="rounded-md px-1.75 py-0.5 text-11 font-bold tracking-[0.04em]" :class="BADGE[kind]">{{ kind.toUpperCase() }}</span>
+      <span class="font-[650]">{{ spaced(labels.alertname ?? "Alert") }}</span>
+      <time class="ml-auto text-12 whitespace-nowrap text-ink-2" :datetime="new Date(sentAt).toISOString()" title="Sent to Telegram (WIB)">{{ wib(sentAt) }}</time>
     </div>
-    <p v-if="context" class="context">{{ context }}</p>
-    <ul class="alerts">
-      <li v-for="(a, i) in firing" :key="`f${i}`">
+    <p v-if="context" class="text-13 text-ink-2 italic">{{ context }}</p>
+    <ul class="mt-0.5 grid gap-1">
+      <li v-for="(a, i) in alerts.firing" :key="`f${i}`" :class="[bullet, `before:content-['•']`]">
         {{ a.annotations.summary || spaced(a.labels.alertname ?? "") }}
-        <small>{{ a.labels.event_id ? "at" : "since" }} {{ wibIso(a.startsAt) }}</small>
+        <small :class="when">{{ a.labels.event_id ? "at" : "since" }} {{ wibIso(a.startsAt) }}</small>
       </li>
-      <li v-for="(a, i) in resolved" :key="`r${i}`" class="ok">
+      <li v-for="(a, i) in alerts.resolved" :key="`r${i}`" :class="[bullet, `before:content-['✓']`]">
         {{ a.annotations.summary || spaced(a.labels.alertname ?? "") }}
-        <small>{{ wibIso(a.startsAt) }} → {{ wibIso(a.endsAt) }}</small>
+        <small :class="when">{{ wibIso(a.startsAt) }} → {{ wibIso(a.endsAt) }}</small>
       </li>
     </ul>
     <small v-if="message.truncated" class="hint">and {{ message.truncated }} more alerts</small>
-    <div class="foot">
+    <div class="flex items-baseline gap-3.5 text-13">
       <a v-if="runbook" :href="runbook" target="_blank" rel="noopener noreferrer">Runbook</a>
-      <details>
-        <summary>Labels</summary>
-        <dl>
-          <template v-for="[k, v] in sortedLabels" :key="k">
+      <details class="text-12 text-ink-2">
+        <summary class="cursor-pointer">Labels</summary>
+        <dl class="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-0.5">
+          <template v-for="[k, v] in sortedLabels(message)" :key="k">
             <dt>{{ k }}</dt>
-            <dd>{{ v }}</dd>
+            <dd class="font-mono text-ink wrap-anywhere">{{ v }}</dd>
           </template>
         </dl>
       </details>
     </div>
   </li>
 </template>
-
-<style scoped>
-.msg { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; display: grid; gap: 4px; border-left: 4px solid var(--axis); }
-.msg.page { border-left-color: var(--critical); }
-.msg.ticket { border-left-color: var(--warning); }
-.msg.resolved { border-left-color: var(--good); }
-.head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-time { margin-left: auto; color: var(--ink-2); font-size: 0.75rem; white-space: nowrap; }
-.badge { font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.04em; padding: 2px 7px; border-radius: 6px; }
-.badge.page { background: var(--critical-wash); color: var(--critical-ink); }
-.badge.ticket { background: var(--warning-wash); color: var(--warning-ink); }
-.badge.resolved { background: var(--good-wash); color: var(--good-ink); }
-.title { font-weight: 650; }
-.context { margin: 0; color: var(--ink-2); font-size: 0.8125rem; font-style: italic; }
-.alerts { margin-top: 2px; display: grid; gap: 4px; }
-.alerts li { font-size: 0.875rem; overflow-wrap: anywhere; padding-left: 14px; position: relative; }
-.alerts li::before { content: "•"; position: absolute; left: 2px; color: var(--ink-2); }
-.alerts li.ok::before { content: "✓"; }
-.alerts small { display: block; color: var(--ink-2); font-size: 0.75rem; }
-.foot { display: flex; gap: 14px; font-size: 0.8125rem; align-items: baseline; }
-details { font-size: 0.75rem; color: var(--ink-2); }
-summary { cursor: pointer; }
-dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 6px 0 0; }
-dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; font-family: ui-monospace, Menlo, Consolas, monospace; }
-</style>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { millis, percent } from "../format";
+import { appHost, certFact, errorBudget, uptimeTone } from "../model/apps";
 import type { AppProbe } from "../types";
 import FactPill from "./ui/FactPill.vue";
 import MeterBar from "./ui/MeterBar.vue";
@@ -9,44 +10,31 @@ import StatusMark from "./ui/StatusMark.vue";
 
 const props = defineProps<{ app: AppProbe }>();
 
-const where = computed(() => {
-  try {
-    const u = new URL(props.app.instance);
-    return u.host + (u.pathname === "/" ? "" : u.pathname);
-  } catch {
-    return props.app.instance;
-  }
-});
-
-const budget = computed(() => {
-  const left = props.app.budget_left;
-  if (left == null) return null;
-  const tone = left < 0 ? "bad" : left < 0.25 ? "warn" : "";
-  return { left, tone, text: left < 0 ? "budget spent" : `${percent(left)} budget left` } as const;
-});
-
-const cert = computed(() => {
-  const d = props.app.cert_days;
-  return d == null ? null : { text: `${Math.floor(d)} d`, tone: d < 3 ? "bad" : d < 14 ? "warn" : "" } as const;
-});
+const where = computed(() => appHost(props.app.instance));
+const budget = computed(() => errorBudget(props.app));
+const cert = computed(() => certFact(props.app));
 </script>
 
+<!-- Phone: name and response time, the trend under them, then the facts.
+     Wider: name, trend and response time in one row. -->
 <template>
-  <li class="app">
-    <div class="name">
-      <div><StatusMark :tone="app.up ? 'good' : 'critical'" :label="app.up ? 'Up' : 'Down'" /> <b>{{ app.app }}</b></div>
-      <span class="where" :title="app.instance">{{ where }}</span>
+  <li
+    class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5 border-t border-line py-3 [grid-template-areas:'name_now'_'trend_trend'_'facts_facts'] first:border-t-0 first:pt-0 sm:grid-cols-[minmax(150px,1.1fr)_minmax(160px,1.4fr)_90px] sm:items-center sm:[grid-template-areas:'name_trend_now'_'facts_facts_facts']"
+  >
+    <div class="min-w-0 [grid-area:name]">
+      <div><StatusMark :tone="app.up ? 'good' : 'critical'" :label="app.up ? 'Up' : 'Down'" /> <b class="text-16">{{ app.app }}</b></div>
+      <span class="block truncate text-13 text-ink-2" :title="app.instance">{{ where }}</span>
     </div>
-    <SparkLine class="trend" :points="app.latency_24h" :label="`${app.app} response time`" :format="millis" :outages="app.outages_24h" />
-    <div class="now">
-      <b>{{ app.up ? millis(app.latency_s) : "down" }}</b>
-      <span>response now</span>
+    <SparkLine class="[grid-area:trend]" :points="app.latency_24h" :label="`${app.app} response time`" :format="millis" :outages="app.outages_24h" />
+    <div class="text-right [grid-area:now]">
+      <b class="text-18 font-[650]">{{ app.up ? millis(app.latency_s) : "down" }}</b>
+      <span class="block text-12 text-ink-2">response now</span>
     </div>
-    <div class="facts">
-      <FactPill v-if="app.uptime_24h != null" label="24 h" :value="percent(app.uptime_24h, 2)" :tone="app.uptime_24h < 0.995 ? 'warn' : ''" />
+    <div class="flex flex-wrap gap-1.5 [grid-area:facts]">
+      <FactPill v-if="app.uptime_24h != null" label="24 h" :value="percent(app.uptime_24h, 2)" :tone="uptimeTone(app.uptime_24h)" />
       <FactPill v-if="app.availability_28d != null" label="28 d" :value="percent(app.availability_28d, 2)" :tone="budget?.tone">
         <template v-if="budget">
-          <MeterBar class="mini" :ratio="Math.max(0, budget.left)" :tone="budget.tone === 'bad' ? 'critical' : budget.tone === 'warn' ? 'warning' : ''" :label="`Error budget left: ${budget.text}`" />
+          <MeterBar class="w-11" thin :ratio="Math.max(0, budget.left)" :tone="budget.meter" :label="`Error budget left: ${budget.text}`" />
           <span>{{ budget.text }}</span>
         </template>
       </FactPill>
@@ -58,24 +46,3 @@ const cert = computed(() => {
     </div>
   </li>
 </template>
-
-<style scoped>
-.app {
-  display: grid; gap: 6px 16px; padding: 12px 0; border-top: 1px solid var(--line);
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "name now" "trend trend" "facts facts";
-}
-.app:first-child { border-top: 0; padding-top: 0; }
-.name { grid-area: name; min-width: 0; }
-b { font-size: 1rem; }
-.where { display: block; color: var(--ink-2); font-size: 0.8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.trend { grid-area: trend; }
-.now { grid-area: now; text-align: right; }
-.now b { font-size: 1.125rem; font-weight: 650; }
-.now span { display: block; font-size: 0.75rem; color: var(--ink-2); }
-.facts { grid-area: facts; display: flex; flex-wrap: wrap; gap: 6px; }
-.mini { width: 44px; height: 6px; }
-@media (min-width: 720px) {
-  .app { grid-template-columns: minmax(150px, 1.1fr) minmax(160px, 1.4fr) 90px; grid-template-areas: "name trend now" "facts facts facts"; align-items: center; }
-}
-</style>

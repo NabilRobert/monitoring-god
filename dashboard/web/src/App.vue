@@ -17,6 +17,7 @@ import { useDashboardState } from "./composables/useDashboardState";
 import { useNow } from "./composables/useNow";
 import { hideTooltip } from "./composables/useTooltip";
 import { ago } from "./format";
+import { needsLook } from "./model/status";
 
 const { state, failed, loading, refresh } = useDashboardState();
 const now = useNow();
@@ -28,9 +29,8 @@ const updated = computed(() => {
 
 // The tab title counts what needs a look, so a pinned tab says it at a glance.
 watchEffect(() => {
-  const s = state.value;
-  const count = s ? s.firing.filter((a) => !a.muted).length + s.notes.length : 0;
-  const host = s?.host_label ?? "server";
+  const count = state.value ? needsLook(state.value) : 0;
+  const host = state.value?.host_label ?? "server";
   document.title = count ? `(${count}) Fern · ${host}` : `Fern · ${host}`;
 });
 
@@ -40,11 +40,14 @@ onUnmounted(() => window.removeEventListener("scroll", hideTooltip));
 
 <template>
   <SideNav :ready="!!state" />
-  <div class="shell">
+  <div class="min-w-0 pb-[calc(64px+env(safe-area-inset-bottom))] lg:pb-0 lg:pl-19">
     <AppHeader :state="state" :updated="updated" :loading="loading" @refresh="refresh" />
-    <main class="layout" :class="{ refreshing: loading && !!state }">
-      <div class="col">
-        <section id="now" class="block" aria-labelledby="hero-title">
+    <main
+      class="mx-auto grid max-w-400 grid-cols-[minmax(0,1fr)] gap-3.5 px-3 pt-3.5 pb-7 transition-opacity duration-200 sm:gap-4.5 sm:px-5 sm:pt-5 sm:pb-9 lg:px-6.5 lg:pt-5.5 lg:pb-10 xl:grid-cols-[minmax(0,1fr)_minmax(380px,420px)] xl:items-start"
+      :class="{ 'opacity-75': loading && !!state }"
+    >
+      <div class="flex min-w-0 flex-col gap-3.5 sm:gap-4.5">
+        <section id="now" class="flex min-w-0 flex-col gap-3.5 sm:gap-4.5" aria-labelledby="hero-title">
           <template v-if="state">
             <HeroStatus :state="state" />
             <StatTiles :state="state" />
@@ -55,46 +58,21 @@ onUnmounted(() => window.removeEventListener("scroll", hideTooltip));
         <template v-if="state">
           <AppsList id="apps" :apps="state.apps" :error="state.errors.apps" />
           <TrafficSection id="traffic" />
-          <section id="server" class="block" aria-labelledby="server-title">
+          <section id="server" class="flex min-w-0 flex-col gap-3.5 sm:gap-4.5" aria-labelledby="server-title">
             <ServerCard :state="state" />
             <ContainerGroups :containers="state.containers" />
-            <div class="split">
+            <div class="grid grid-cols-[minmax(0,1fr)] gap-3.5 sm:grid-cols-2 sm:gap-4.5">
               <ServiceChips :units="state.units" :failed="state.failed_units" />
               <PipelineChecks :checks="state.pipeline" />
             </div>
           </section>
         </template>
       </div>
-      <aside class="side">
+      <!-- The feed becomes a side panel, like a chat pane beside the dashboard. -->
+      <aside class="xl:sticky xl:top-21.5">
         <AlertFeed id="feed" />
       </aside>
     </main>
   </div>
   <TooltipLayer />
 </template>
-
-<style scoped>
-.shell { min-width: 0; padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
-.layout {
-  max-width: 1600px; margin: 0 auto; padding: 14px 12px 28px;
-  display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr);
-  transition: opacity 0.2s;
-}
-.refreshing { opacity: 0.75; }
-.col, .block { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.split { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 720px) {
-  .layout { padding: 20px 20px 36px; gap: 18px; }
-  .col, .block { gap: 18px; }
-  .split { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
-}
-@media (min-width: 1024px) {
-  .shell { padding-left: 76px; padding-bottom: 0; }
-  .layout { padding: 22px 26px 40px; }
-}
-/* The feed becomes a side panel, like a chat pane beside the dashboard. */
-@media (min-width: 1320px) {
-  .layout { grid-template-columns: minmax(0, 1fr) minmax(380px, 420px); align-items: start; }
-  .side { position: sticky; top: 86px; }
-}
-</style>

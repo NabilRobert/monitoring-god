@@ -7,11 +7,13 @@ defineProps<{ title: string; hint?: string; titleId?: string; icon?: Component }
 </script>
 
 <template>
-  <section class="card" :aria-labelledby="titleId">
-    <header class="head">
-      <div class="title">
-        <span v-if="icon" class="chip" aria-hidden="true"><component :is="icon" :size="16" :stroke-width="1.75" /></span>
-        <h2 :id="titleId">{{ title }}</h2>
+  <section class="flex min-w-0 flex-col gap-3.5 rounded-card border border-edge bg-surface p-4 shadow-card sm:px-5 sm:pt-4.5 sm:pb-5" :aria-labelledby="titleId">
+    <header class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+        <span v-if="icon" class="grid size-7.5 flex-none place-items-center rounded-[10px] bg-accent-wash text-accent-strong" aria-hidden="true">
+          <component :is="icon" :size="16" :stroke-width="1.75" />
+        </span>
+        <h2 :id="titleId" class="text-16">{{ title }}</h2>
         <span v-if="hint" class="hint">{{ hint }}</span>
       </div>
       <slot name="actions" />
@@ -19,15 +21,3 @@ defineProps<{ title: string; hint?: string; titleId?: string; icon?: Component }
     <slot />
   </section>
 </template>
-
-<style scoped>
-.card {
-  background: var(--surface); border: 1px solid var(--edge); border-radius: var(--radius); box-shadow: var(--shadow);
-  padding: 16px; min-width: 0; display: flex; flex-direction: column; gap: 14px;
-}
-.head { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
-.title { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; min-width: 0; }
-.chip { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: var(--accent-wash); color: var(--accent-strong); flex: none; }
-h2 { font-size: 1rem; }
-@media (min-width: 720px) { .card { padding: 18px 20px 20px; } }
-</style>

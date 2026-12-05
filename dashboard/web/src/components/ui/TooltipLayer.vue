@@ -21,22 +21,16 @@ watch(
 </script>
 
 <template>
-  <div v-show="tooltip.visible" ref="box" class="tooltip" role="tooltip" :style="{ left: `${pos.left}px`, top: `${pos.top}px` }">
-    <b>{{ tooltip.value }}</b>
-    <span v-for="(row, i) in tooltip.rows" :key="i" class="row">
-      <i v-if="row.color" class="key" :style="{ background: row.color }" />{{ row.text }}
+  <div
+    v-show="tooltip.visible"
+    ref="box"
+    class="pointer-events-none fixed z-50 flex max-w-60 flex-col rounded-lg bg-ink px-2.25 py-1.5 text-12 leading-[1.35] text-surface shadow-[0_6px_20px_rgba(0,0,0,0.2)]"
+    role="tooltip"
+    :style="{ left: `${pos.left}px`, top: `${pos.top}px` }"
+  >
+    <b class="text-14 font-[650] tabular-nums">{{ tooltip.value }}</b>
+    <span v-for="(row, i) in tooltip.rows" :key="i" class="flex items-center gap-1.5 tabular-nums">
+      <i v-if="row.color" class="inline-block h-0.5 w-2.5 rounded-[1px]" :style="{ background: row.color }" />{{ row.text }}
     </span>
   </div>
 </template>
-
-<style scoped>
-.tooltip {
-  position: fixed; z-index: 50; pointer-events: none; max-width: 240px;
-  background: var(--ink); color: var(--surface); border-radius: 8px; padding: 6px 9px;
-  font-size: 0.75rem; line-height: 1.35; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
-  display: flex; flex-direction: column;
-}
-b { font-size: 0.875rem; font-weight: 650; font-variant-numeric: tabular-nums; }
-.row { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
-.key { width: 10px; height: 2px; border-radius: 1px; display: inline-block; }
-</style>
