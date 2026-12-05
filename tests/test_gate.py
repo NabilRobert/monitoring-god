@@ -6,12 +6,14 @@ import re
 import threading
 import urllib.parse
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
+from gate import config
 from gate.auth import (
     FAILS_PER_IP,
     Auth,
@@ -172,6 +174,16 @@ def test_the_login_message_links_to_the_page_and_is_signed(tmp_path: Path) -> No
     assert "<code>user</code>" in tg.sent[0] and "<code>pass</code>" in tg.sent[0]
     assert "https://monitor.example.org" in tg.sent[0]
     assert tg.sent[0].endswith("— Fern 🌸")
+
+
+def test_the_login_message_says_until_when_in_wib(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GATE_UTC_OFFSET_HOURS", raising=False)
+    tg = SentMessages(tmp_path)
+    wib = replace(settings(tmp_path), tz=config.load().tz)
+    TelegramDelivery(tg, wib).send_login("user", "pass", T0)
+    assert "Until Dec 4 10:00 WIB" in tg.sent[0]
 
 
 def test_the_sign_in_note_says_how_to_lock_others_out(tmp_path: Path) -> None:

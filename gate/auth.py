@@ -69,7 +69,7 @@ class TelegramDelivery:
         self._s = settings
 
     def send_login(self, username: str, password: str, valid_until: float) -> int | None:
-        # "Dec 5 07:00 UTC+07:00"
+        # "Dec 5 07:00 WIB"
         until = datetime.fromtimestamp(valid_until, self._s.tz).strftime("%b %-d %H:%M %Z")
         # Fern, the monitoring's name, speaks as in the alerts
         # (deploy/alertmanager/templates/telegram.tmpl); the facts stay plain.

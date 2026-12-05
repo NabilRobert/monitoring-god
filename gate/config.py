@@ -6,6 +6,13 @@ from datetime import timedelta, timezone
 from pathlib import Path
 
 
+def _zone(hours: float) -> timezone:
+    """The rotation's zone. UTC+7 is named WIB, as everywhere else Fern
+    shows a time; any other offset keeps Python's "UTC+hh:mm" name."""
+    offset = timedelta(hours=hours)
+    return timezone(offset, "WIB") if hours == 7 else timezone(offset)
+
+
 @dataclass(frozen=True)
 class Settings:
     host_label: str
@@ -39,7 +46,7 @@ def load() -> Settings:
         host_label=env("HOST_LABEL", "server"),
         rotate_hour=hour,
         rotate_minute=minute,
-        tz=timezone(timedelta(hours=float(env("GATE_UTC_OFFSET_HOURS", "7")))),
+        tz=_zone(float(env("GATE_UTC_OFFSET_HOURS", "7"))),
         deliver=deliver,
         telegram_api_url=env("TELEGRAM_API_URL", "https://api.telegram.org").rstrip("/"),
         secrets_dir=Path(env("GATE_SECRETS_DIR", "/secrets")),
