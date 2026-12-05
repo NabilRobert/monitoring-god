@@ -38,6 +38,7 @@ others were rejected.
 | [ADR-013](0013-version-drift-check.md) | Version drift check, in Vector |
 | [ADR-014](0014-dashboard-and-gate.md) | A dashboard, behind a daily-rotating login |
 | [ADR-015](0015-traffic-and-heartbeat.md) | Traffic counts, and an alarm for when Fern is down |
+| [ADR-016](0016-fern-answers-commands.md) | Fern answers commands in the chat |
 
 ## Open, for Arthur
 

@@ -178,6 +178,11 @@ class Auth:
                 log.warning("could not delete the previous login message: %s", e)
         return True
 
+    def last_rotated(self) -> float | None:
+        """When the login in use was made, or None before the first."""
+        current = self._store.active_credentials()
+        return current.created_at if current else None
+
     def rate_limited(self, ip: str, now: float) -> bool:
         fails = self._fails[ip]
         while fails and fails[0] < now - FAIL_WINDOW_S:

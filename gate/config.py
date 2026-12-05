@@ -36,6 +36,31 @@ class Settings:
     port: int
 
 
+@dataclass(frozen=True)
+class BotSettings:
+    """Fern's listener (gate/bot.py), as the `fern` service runs it."""
+
+    # The dashboard's state, on its unpublished port (dashboard/server.py).
+    state_url: str
+    # blackbox_exporter, asked to probe an app now (/check).
+    blackbox_url: str
+    # Whose messages count: Arthur's Telegram user ID. Empty: the chat ID,
+    # which is the same number in a private chat with the bot.
+    owner_id: str
+    # How soon after one login /login may send another.
+    login_every_s: float
+
+
+def load_bot() -> BotSettings:
+    env = os.environ.get
+    return BotSettings(
+        state_url=env("FERN_STATE_URL", "http://dashboard:9095/state"),
+        blackbox_url=env("FERN_BLACKBOX_URL", "http://blackbox:9115").rstrip("/"),
+        owner_id=env("FERN_OWNER_ID", "").strip(),
+        login_every_s=float(env("FERN_LOGIN_EVERY_S", "600")),
+    )
+
+
 def load() -> Settings:
     env = os.environ.get
     hour, minute = (int(p) for p in env("GATE_ROTATE_AT", "07:00").split(":"))

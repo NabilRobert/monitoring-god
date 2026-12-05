@@ -11,9 +11,10 @@ Part of the [architecture decisions](README.md).
 | `blackbox` | 32 MB | 3 |
 | `gate` (the daily login, ADR-014) | 32 MB | dashboard |
 | `dashboard` (ADR-014) | 48 MB | dashboard |
-| **Always-on total** | **512 MB** (448 before traffic, 368 before the dashboard; NF1 said at most 384) | |
+| `fern` (answers commands in the chat, ADR-016) | 32 MB | Fern's commands |
+| **Always-on total** | **544 MB** (512 before Fern's commands, 448 before traffic, 368 before the dashboard; NF1 said at most 384) | |
 | `slo-check` (runs every 5 min for seconds, then exits) | 48 MB | 5 |
-| **Peak, while `slo-check` runs** | **560 MB: over budget (open, below)** | |
+| **Peak, while `slo-check` runs** | **592 MB: over budget (open, below)** | |
 
 *Measured in slice 3's end-to-end run (Docker Desktop, arm64), peak:*
 Vector 95.5 MiB (74–79 steady; it was capped at 96 MB, too tight, so
@@ -33,6 +34,13 @@ visitor keys. Its cap rises from 128 to 192 MB, the total to 512 MB.
 Vector stood at 98 MiB of 128 before. **Cut order:** the traffic
 pipeline goes first (drop `traffic.yaml` from Vector's command); the
 security detection never.
+
+**Fern's commands, 2026-12-05** ([ADR-016](0016-fern-answers-commands.md)):
+a `fern` container from the gate's image answers Arthur's commands in
+the chat. 32 MB more cap, the total to 544 MB; measured 12.5 MiB in the
+test stack. **Cut order:** `fern` goes first, before the dashboard and
+the gate (`docker compose stop fern`): only the commands stop, alerts and
+the morning login carry on. Or it becomes a thread in the gate, for 0 MB.
 
 **Open for slice 5:** with `slo-check` the peak is 416 MB. Either the
 budget rises to about 420 MB, or `slo-check` is measured and fits in

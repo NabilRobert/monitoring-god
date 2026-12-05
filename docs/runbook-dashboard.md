@@ -5,10 +5,11 @@ For Arthur, on the shared server, after the rest of the stack is running
 run by hand; the `sudo` ones are yours to type. Why it's built this way is in
 [ADR-014](adr/0014-dashboard-and-gate.md).
 
-**What gets installed:** two containers, read-only, no capabilities, no
+**What gets installed:** three containers, read-only, no capabilities, no
 published port:
 - `gate` (32 MB cap): the daily login;
-- `dashboard` (48 MB cap): the page, and the copy of each Telegram message.
+- `dashboard` (48 MB cap): the page, and the copy of each Telegram message;
+- `fern` (32 MB cap): answers commands in the chat (step 10).
 
 Plus a cron line for the host collector, a private Docker network shared
 with the front Caddy, a DNS record, and a block in the front Caddyfile.
@@ -222,6 +223,30 @@ An outside check that messages you when Fern goes silent
    silence the heartbeat, wait for the "down" message, expire the silence,
    wait for "up".
 
+## 10. Talking to Fern (ADR-016)
+
+Fern answers `/status`, `/alerts`, `/check`, `/login` and `/help` in the
+same chat ([ADR-016](adr/0016-fern-answers-commands.md)). One more
+container, `fern` (32 MB cap), from the gate's image; no port, no Caddy
+change.
+
+1. Only if the chat is a group, not your private chat with the bot: add
+   your own Telegram user ID to `deploy/.env` as `FERN_OWNER_ID=<id>`.
+   In a private chat the chat ID is your user ID, and nothing is needed.
+2. Rebuild the gate's image and the dashboard (it now serves its state to
+   Fern on the internal port), and start Fern:
+   ```bash
+   docker compose up -d --build gate dashboard fern
+   docker compose ps fern                      # "healthy" within a minute
+   docker compose logs fern | tail -3          # "listening for commands"
+   ```
+3. In the chat, type `/`: the five commands appear in the menu. Send
+   `/status`: an answer within a few seconds, with **Alerts** and
+   **Check apps** buttons. Tap **Check apps**, then an app: the message
+   turns into the probe's result, with **Again**.
+4. Memory, after an hour: `docker stats --no-stream | grep fern`. Note it
+   in [ADR-011](adr/0011-memory-budget.md).
+
 ## Day to day
 
 - **A new login now** (and everyone signed out):
@@ -231,7 +256,19 @@ An outside check that messages you when Fern goes silent
 - **No login message this morning:** `docker compose logs gate`. "could not
   send" means Telegram refused or was down; yesterday's login still works,
   and the gate retries every two minutes.
+- **Fern doesn't answer:** `docker compose ps fern` and
+  `docker compose logs fern | tail`.
+  - "getUpdates was refused", again and again: something else reads this
+    bot's messages (another poller, or a webhook, perhaps Juku's). Only
+    one can; see ADR-016. Fern doesn't delete a webhook herself.
+  - "could not read new messages: getUpdates failed": Telegram is
+    unreachable; Fern retries, backing off to a minute.
+  - "skipped a message N s old": it took more than two minutes to arrive;
+    send it again.
+  - Nothing at all in the log for your message: it came from another user
+    or chat than the one configured (`FERN_OWNER_ID`, `telegram_chat_id`).
+  - Alerts and the morning login don't depend on Fern: they carry on.
 - **"Host collector" red:** the cron line isn't running: see
   `deploy/state/collect.log`.
 - **Taking it offline:** restore the Caddyfile backup and rebuild
-  the front Caddy, then `docker compose stop gate dashboard`.
+  the front Caddy, then `docker compose stop gate dashboard fern`.

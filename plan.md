@@ -21,7 +21,7 @@ buttons for the next step, so most things take a tap instead of typing.
 
 | Command | Answers with | Reads from | |
 |---|---|---|---|
-| `/alerts` | Each alert firing now: its name, since when, the app or user, and its runbook link | Alertmanager | Read |
+| `/alerts` | Each alert firing now: its name, since when, the app or user, and its runbook link | Alertmanager, through the dashboard's state | Read |
 | `/feed [n]` | The last `n` messages Fern sent (default 5), with their times, to catch up after a quiet hour. A **5 more** button pages back | the dashboard's copy of the feed | Read |
 
 ### "Are my apps up?"
@@ -77,7 +77,7 @@ a tap does the rest. Typing the full command (`/check shop`) still works.
 
 | After | Buttons | A tap |
 |---|---|---|
-| `/status` | **Alerts**, **Apps**, **Server** | Answers as that command would |
+| `/status` | **Alerts**, **Check apps** (and **Apps**, **Server** with step 2) | Answers as that command would |
 | `/check` | One per app, and **All** | Probes it now |
 | a `/check` result | **Again** | Probes the same again, in place: for watching an app come back after a deploy |
 | `/traffic` | One per site | That site's detail, as `/traffic <site>` |
@@ -143,7 +143,8 @@ below.
 ## What to build first
 
 1. **`/status`, `/alerts`, `/check`, `/login`, `/help`:** the four questions
-   asked most, and the login asked for by hand today.
+   asked most, and the login asked for by hand today. **Built**
+   ([ADR-016](docs/adr/0016-fern-answers-commands.md)).
 2. **`/apps`, `/server`, `/containers`, `/feed`, `/ping`:** the rest of the
    dashboard, in the chat.
 3. **`/traffic`, `/logins`:** nice to have.

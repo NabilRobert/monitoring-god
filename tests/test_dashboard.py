@@ -533,6 +533,20 @@ def test_the_webhook_stores_what_alertmanager_sends(servers: tuple[int, int, App
     assert body["n_buckets"] == 24 and sum(b["page"] for b in body["buckets"]) == 1
 
 
+def test_fern_reads_the_state_on_the_webhook_port_without_a_cookie(
+    servers: tuple[int, int, App], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, hook, app = servers
+    monkeypatch.setattr(app, "state_json", lambda: b'{"overall": "ok"}')
+    conn = http.client.HTTPConnection("127.0.0.1", hook, timeout=5)
+    conn.request("GET", "/state")
+    resp = conn.getresponse()
+    assert resp.status == 200 and json.loads(resp.read()) == {"overall": "ok"}
+    # Nothing else of the page's is served there: no feed, no traffic, no files.
+    for path in ("/api/state", "/api/feed", "/api/traffic", "/"):
+        assert call(hook, "GET", path).status == 404
+
+
 def test_the_webhook_is_not_on_the_page_port(servers: tuple[int, int, App]) -> None:
     ui, _, _ = servers
     assert (
