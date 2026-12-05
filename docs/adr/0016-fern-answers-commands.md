@@ -5,7 +5,8 @@ Part of the [architecture decisions](README.md).
 **Decision:** Arthur can type commands to Fern in the alerts' Telegram
 chat (`/status`, `/alerts`, `/check`, `/login`, `/help`; since step 2
 `/apps`, `/server`, `/containers`, `/feed`, `/ping`; since step 3
-`/traffic`, `/logins`), and tap the buttons
+`/traffic`, `/logins`; since step 4 `/silence`, `/silences`,
+`/unsilence`), and tap the buttons
 under her answers. A small `fern` container, from the gate's image, asks
 Telegram for new messages (long polling) and answers. The commands and
 their order are in [plan.md](../../plan.md).
@@ -38,6 +39,10 @@ their order are in [plan.md](../../plan.md).
 - **`/check`:** blackbox, asked directly with the same `http_2xx` module
   the scrapes use, for the app's URL as the dashboard reports it. Fern
   never probes a URL typed in the chat: only the names the dashboard knows.
+- **`/silence`, `/silences`, `/unsilence`:** Alertmanager's API
+  (`/api/v2/silences`), as `amtool silence` does. The alert names a
+  silence may name come from vmalert's rules (`/api/v1/rules`) and the
+  five security alerts Vector raises.
 - **`/login`:** the gate's own rotation (`Auth.tick(force=True)`) on the
   shared database (`gate-data`), as `python -m gate rotate` does.
 
@@ -53,9 +58,18 @@ their order are in [plan.md](../../plan.md).
 - **`/login` asks first** (**New login** / **Cancel**), since it signs
   everyone out, and goes through at most once every 10 minutes
   (`FERN_LOGIN_EVERY_S`), the morning rotation included.
+- **Safe silences** (step 4). `/silence` asks first (**Silence** /
+  **Cancel**; the button stops working after 2 minutes, and a restart
+  forgets it). One alert name at a time, matched exactly, and only a name
+  the rules define, so a typo can't silence nothing. 5 minutes to 24
+  hours. Never `FernHeartbeat`: a silence on it sets off the outside
+  "Fern is down" alarm ([ADR-015](0015-traffic-and-heartbeat.md)).
+  Silences are made by "Fern (Telegram)", so `/silences` and `amtool`
+  show where each came from. `/unsilence` only brings alerts back.
 - **Detection only.** Nothing restarts, runs a shell, or touches a
-  firewall, SSH or an account. `/login` is the one command that changes
-  anything, and only what the morning rotation already changes.
+  firewall, SSH or an account. `/login` and the silences are the only
+  commands that change anything: the login only as the morning rotation
+  already does, the silences only what Arthur hears, for a day at most.
 - **The token stays out of logs,** as in the gate: a failed call logs the
   method and the error's type, never the URL.
 
@@ -71,8 +85,14 @@ their order are in [plan.md](../../plan.md).
   logs "getUpdates was refused" and retries, backing off to a minute.
 - **A stolen phone** could read what the chat already shows, probe the
   apps, and send a new login (which signs everyone out, and is pinned in
-  the same chat the thief already has). It could not do anything the
-  morning message doesn't already allow.
+  the same chat the thief already has). Since step 4 it could also
+  silence one alert at a time, for up to 24 hours: say, `SSHLogin` before
+  using the server. That is the one new power, and why silences came last
+  and stay narrow: each is visible in `/silences` and to `amtool`, never
+  covers the heartbeat, and ends by itself within a day. If the phone is
+  lost: `/silences` from another device, or
+  `docker compose exec alertmanager amtool silence query`, and expire
+  what you didn't make. Leaving step 4 out was the alternative.
 - **The state, feed, logins and traffic without the gate's cookie,** on port 9095: reachable by
   this stack's containers and by the front Caddy, which shares
   `monitor_front` with the dashboard. That Caddy already sees every page

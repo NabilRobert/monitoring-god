@@ -4,7 +4,8 @@ the `fern` service (plan.md, ADR-016).
 She asks Telegram for new messages and button taps (long polling), so no
 port opens and nothing new is reachable from outside. She acts only on
 Arthur's messages in the configured chat, skips anything older than two
-minutes, and only reads, except /login, which asks first.
+minutes, and only reads, except /login and /silence, which ask first, and
+/unsilence, which only brings alerts back.
 
 Detection only: no command restarts anything, runs a shell, or touches a
 firewall, SSH or an account."""
@@ -18,9 +19,10 @@ from datetime import tzinfo
 from pathlib import Path
 from typing import Any, Protocol, cast
 
-from gate import lookup, replies
+from gate import lookup, replies, silences
 from gate.config import BotSettings
 from gate.lookup import Probe, SourceDown
+from gate.silences import Request
 from gate.telegram import Buttons, Telegram, TelegramError
 
 log = logging.getLogger("fern")
@@ -38,6 +40,8 @@ BACKOFF_S = 5
 BACKOFF_MAX_S = 60
 # Apps probed at once by "All".
 PROBES_AT_ONCE = 4
+# Status's buttons: each answered as its command, in a new message.
+COMMAND_TAPS = ("alerts", "apps", "server", "check")
 
 
 class Rotator(Protocol):
@@ -59,15 +63,26 @@ class Sources:
     traffic: Callable[[str], dict[str, Any]]
     # The SSH login and sudo messages in a range ("24h" or "7d").
     logins: Callable[[str], list[dict[str, Any]]]
+    # Alertmanager's silences; silencing one alert until a time; ending one.
+    silences: Callable[[], list[dict[str, Any]]]
+    silence: Callable[[Request, float], float]
+    unsilence: Callable[[str], None]
+    # Every alert name the rules can raise.
+    alert_names: Callable[[], set[str]]
 
 
 def live_sources(b: BotSettings) -> Sources:
+    am = silences.Alertmanager(b.alertmanager_url)
     return Sources(
         state=lambda: lookup.state(b.state_url),
         probe=lambda app, target: lookup.probe(b.blackbox_url, app, target),
         feed=lambda before: lookup.feed(b.feed_url, before),
         traffic=lambda site: lookup.traffic(b.traffic_url, site),
         logins=lambda range_name: lookup.logins(b.logins_url, range_name),
+        silences=am.silences,
+        silence=am.silence,
+        unsilence=am.expire,
+        alert_names=lambda: silences.rule_names(b.vmalert_url),
     )
 
 
@@ -111,6 +126,8 @@ class Bot:
         self._clock = config.clock
         self._sleep = config.sleep
         self._offset = 0
+        # Each /silence waiting for its button, by the asking message's id.
+        self._pending: dict[int, tuple[float, Request]] = {}
 
     # ---- The loop ----
 
@@ -205,10 +222,15 @@ class Bot:
             "traffic": self._traffic,
             "logins": lambda arg: self._logins(replies.logins_range(arg)),
             "login": lambda _: self._login_ask(),
+            "silences": lambda _: silences.listing(self._src.silences(), tz),
+            "unsilence": lambda arg: (self._unsilence(arg), []),
         }
 
     def command(self, text: str) -> None:
         name, arg = parse_command(text) or ("help", "")
+        if name == "silence":
+            # Asks first, and remembers the request by its question's id.
+            return self._silence_ask(arg)
         answer = self._answers().get(name)
         if answer is None:
             # /help, /start, and anything Fern doesn't understand.
@@ -274,6 +296,60 @@ class Bot:
         ago = self._clock() - last
         return replies.login_too_soon(int(ago // 60)) if ago < self._cfg.login_every_s else ""
 
+    # ---- Silences ----
+
+    def _silence_ask(self, arg: str) -> None:
+        try:
+            request = silences.read_request(arg, self._src.alert_names())
+        except SourceDown as e:
+            request = replies.trouble(str(e))
+        if isinstance(request, str):
+            self._tg.send(request)
+            return
+        try:
+            firing: bool | None = request.alert in silences.firing_names(self._src.state())
+        except SourceDown:
+            firing = None
+        message_id = self._tg.send(
+            silences.confirm(request, firing), buttons=silences.SILENCE_BUTTONS
+        )
+        now = self._clock()
+        self._pending = {k: v for k, v in self._pending.items() if now - v[0] < MAX_AGE_S}
+        self._pending[message_id] = (now, request)
+
+    def _silence_tap(self, yes: bool, message_id: int, message: dict[str, Any]) -> str:
+        _, request = self._pending.pop(message_id, (0.0, None))
+        if not yes:
+            return silences.SILENCE_CANCELLED
+        if request is None or self._age(message) > MAX_AGE_S:
+            return silences.SILENCE_EXPIRED
+        until = self._src.silence(request, self._clock())
+        log.info("silenced %s for %d s", request.alert, request.seconds)
+        return silences.silenced(request, until, self._cfg.tz)
+
+    def _unsilence(self, key: str) -> str:
+        if not key:
+            return "Say which: /unsilence 1, as /silences numbers them."
+        found = silences.find(self._src.silences(), key)
+        if found is None:
+            return silences.no_such(key)
+        self._src.unsilence(str(found.get("id")))
+        log.info("ended silence %s", found.get("id"))
+        return silences.ended(found)
+
+    def _unsilence_tap(self, silence_id: str) -> Answer:
+        """Ends it, and shows what's still silenced in the same message."""
+        everything = self._src.silences()
+        found = next((s for s in silences.current(everything) if s.get("id") == silence_id), None)
+        note = silences.no_such("from that button")
+        if found is not None:
+            self._src.unsilence(silence_id)
+            log.info("ended silence %s", silence_id)
+            note = silences.ended(found)
+            everything = self._src.silences()
+        text, buttons = silences.listing(everything, self._cfg.tz)
+        return f"{note}\n\n{text}", buttons
+
     # ---- Button taps ----
 
     def tap(self, tap_id: str, tag: str, message: dict[str, Any]) -> None:
@@ -282,22 +358,28 @@ class Bot:
         message_id = message.get("message_id")
         if not isinstance(message_id, int):
             return
-        if tag in ("alerts", "apps", "server", "check"):
-            # Status's buttons: answered as the command, in a new message.
+        if tag in COMMAND_TAPS:
             self.command(f"/{tag}")
-        elif tag.startswith("traffic:"):
+            return
+        kind, _, rest = tag.partition(":")
+        edit, text = self._edit, self._tg.edit
+        handlers: dict[str, Callable[[], None]] = {
             # A site's detail adds to the summary, so it comes as a new message.
-            self.command(f"/traffic {tag.removeprefix('traffic:')}")
-        elif tag.startswith("logins:"):
-            self._edit(message_id, lambda: self._logins(replies.logins_range(tag[7:])))
-        elif tag.startswith("feed:"):
-            self._edit(message_id, lambda: self._feed_tap(tag))
-        elif tag.startswith("check:"):
-            self._edit(message_id, lambda: self._check_tap(tag.removeprefix("check:")))
-        elif tag.startswith("login:"):
-            self._tg.edit(message_id, self._login_tap(tag == "login:yes", message))
-        else:
+            "traffic": lambda: self.command(f"/traffic {rest}"),
+            "logins": lambda: edit(message_id, lambda: self._logins(replies.logins_range(rest))),
+            "feed": lambda: edit(message_id, lambda: self._feed_tap(tag)),
+            "check": lambda: edit(message_id, lambda: self._check_tap(rest)),
+            "login": lambda: text(message_id, self._login_tap(rest == "yes", message)),
+            "silence": lambda: edit(
+                message_id, lambda: (self._silence_tap(rest == "yes", message_id, message), [])
+            ),
+            "unsilence": lambda: edit(message_id, lambda: self._unsilence_tap(rest)),
+        }
+        handler = handlers.get(kind)
+        if handler is None:
             log.info("ignored an unknown button")
+            return
+        handler()
 
     def _edit(self, message_id: int, answer: Callable[[], tuple[str, Buttons]]) -> None:
         """Answers in place, so Again doesn't fill the chat with repeats."""

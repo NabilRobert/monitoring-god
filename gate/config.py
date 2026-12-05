@@ -48,6 +48,10 @@ class BotSettings:
     logins_url: str
     # blackbox_exporter, asked to probe an app now (/check).
     blackbox_url: str
+    # Alertmanager, for /silence, /silences and /unsilence; vmalert, for the
+    # alert names a silence may name.
+    alertmanager_url: str
+    vmalert_url: str
     # Whose messages count: Arthur's Telegram user ID. Empty: the chat ID,
     # which is the same number in a private chat with the bot.
     owner_id: str
@@ -63,6 +67,8 @@ def load_bot() -> BotSettings:
         traffic_url=env("FERN_TRAFFIC_URL", "http://dashboard:9095/traffic"),
         logins_url=env("FERN_LOGINS_URL", "http://dashboard:9095/logins"),
         blackbox_url=env("FERN_BLACKBOX_URL", "http://blackbox:9115").rstrip("/"),
+        alertmanager_url=env("FERN_ALERTMANAGER_URL", "http://alertmanager:9093").rstrip("/"),
+        vmalert_url=env("FERN_VMALERT_URL", "http://vmalert:8880").rstrip("/"),
         owner_id=env("FERN_OWNER_ID", "").strip(),
         login_every_s=float(env("FERN_LOGIN_EVERY_S", "600")),
     )

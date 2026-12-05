@@ -28,6 +28,9 @@ COMMANDS: list[tuple[str, str]] = [
     ("traffic", "Page views per site in the last 24 h, and where visitors came from"),
     ("logins", "SSH logins and sudo alerts in the last 24 h or 7 days"),
     ("login", "A new dashboard login, pinned. Signs everyone out"),
+    ("silence", "Silence one alert for a while, 24 h at most: /silence SudoCommand 1h"),
+    ("silences", "What's silenced, and until when; tap to unsilence"),
+    ("unsilence", "End a silence early: /unsilence 1"),
     ("help", "What each command does"),
 ]
 # What /help says, by what Arthur wants to know (plan.md).
@@ -75,6 +78,14 @@ HELP: list[tuple[str, list[str]]] = [
         ["/logins 7d — SSH logins and sudo alerts in the last 7 days (24h if you leave it out)"],
     ),
     ("Access", ["/login — a new dashboard login, pinned. Asks first: it signs everyone out"]),
+    (
+        "Quiet",
+        [
+            "/silence SudoCommand 1h upgrades — silence one alert for a while (24h at most)",
+            "/silences — what's silenced, and until when; tap to unsilence",
+            "/unsilence 1 — end silence 1 early",
+        ],
+    ),
 ]
 # Buttons in a row before the next row starts.
 PER_ROW = 3

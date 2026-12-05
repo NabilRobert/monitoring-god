@@ -227,7 +227,7 @@ Every step up to `judge` is in `deploy/vector/version-drift.yaml`.
 | Change the version grace period | `[24h]` and `23 * 3600` in `LiveVersionBehind`, `deploy/vmalert/rules.yml` | Update `deploy/vmalert/tests/version_test.yml` |
 | Change an uptime, disk, memory or SLO threshold | The rule in `deploy/vmalert/rules.yml` | Update its test in `deploy/vmalert/tests/` and its runbook |
 | Add a metric alert | A rule with `severity`, `summary` and `runbook_url` in `rules.yml`; a test in `deploy/vmalert/tests/`; a runbook and a row in the runbooks' README | `tests/test_runbooks.py` checks the runbook |
-| Silence alerts during maintenance | Nothing: `amtool silence add …` (in `docs/runbook-deploy.md`) | — |
+| Silence alerts during maintenance | Nothing: `/silence <alert> <time>` in the chat (one alert, 24 h at most, ADR-016), or `amtool silence add …` for anything wider (in `docs/runbook-deploy.md`) | — |
 | Update an image | The tag and digest in `deploy/compose.yaml`, on a branch | Run all tests |
 
 ## Running the tests

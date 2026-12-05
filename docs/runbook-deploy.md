@@ -305,7 +305,8 @@ outbound HTTPS. No token is involved. Details: [the runbook](runbooks/version-dr
 ## Day to day
 
 - **Maintenance with lots of sudo:** silence it for the duration instead
-  of stopping Vector:
+  of stopping Vector. From the phone, `/silence SudoCommand 1h maintenance`
+  (ADR-016); or on the server:
 
   ```bash
   docker compose exec alertmanager amtool silence add alertname=SudoCommand --duration=1h --comment=maintenance --alertmanager.url=http://127.0.0.1:9093
