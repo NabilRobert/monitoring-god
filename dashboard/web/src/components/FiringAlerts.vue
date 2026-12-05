@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Siren } from "@lucide/vue";
 import { computed } from "vue";
 import type { State } from "../types";
 import AlertItem from "./AlertItem.vue";
@@ -15,7 +16,7 @@ const hint = computed(() => {
 </script>
 
 <template>
-  <CardSection title="Firing now" :hint="hint">
+  <CardSection title="Firing now" :icon="Siren" :hint="hint">
     <p v-if="state.errors.alerts" class="error-banner">
       Couldn't read Alertmanager ({{ state.errors.alerts }}). Telegram is the source of truth until it's back.
     </p>

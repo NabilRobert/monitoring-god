@@ -14,7 +14,15 @@ import pytest
 
 from dashboard import collect_host, feed, sources, state
 from dashboard.config import Settings
-from dashboard.server import App, Handler, HookHandler, UIHandler, feed_window
+from dashboard.server import (
+    CONTENT_TYPES,
+    SECURITY_HEADERS,
+    App,
+    Handler,
+    HookHandler,
+    UIHandler,
+    feed_window,
+)
 from dashboard.sources import VictoriaMetrics
 from dashboard.store import FEED_RETENTION_S, Store
 
@@ -531,3 +539,16 @@ def test_the_webhook_is_not_on_the_page_port(servers: tuple[int, int, App]) -> N
         call(ui, "POST", "/alertmanager", json.dumps(webhook()).encode(), cookie="gate=ok").status
         == 501
     )
+
+
+def test_the_page_may_load_only_its_own_scripts_styles_and_fonts() -> None:
+    csp = dict(
+        part.strip().split(" ", 1)
+        for part in SECURITY_HEADERS["Content-Security-Policy"].split(";")
+    )
+    assert csp["default-src"] == "'none'"
+    assert csp["script-src"] == csp["style-src"] == csp["font-src"] == "'self'"
+
+
+def test_the_built_font_is_served_as_a_font() -> None:
+    assert CONTENT_TYPES[".woff2"] == "font/woff2"

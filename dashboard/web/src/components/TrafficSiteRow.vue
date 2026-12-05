@@ -21,7 +21,7 @@ const errorTone = computed(() => {
       <span class="name">{{ site.site }}</span>
       <span class="views"><b>{{ site.views.toLocaleString() }}</b> page {{ site.views === 1 ? "view" : "views" }}</span>
     </div>
-    <BarChart :bars="site.bars" :step-s="stepS" unit="page view" />
+    <BarChart :bars="site.bars" :step-s="stepS" unit="page view" :height="64" />
     <div class="facts">
       <FactPill label="Visitors / day" :value="site.visitors_per_day.toLocaleString()" />
       <FactPill label="Server errors" :value="percent(site.error_ratio, 1)" :tone="errorTone" />
@@ -34,11 +34,13 @@ const errorTone = computed(() => {
 </template>
 
 <style scoped>
-.site { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
-.site:first-child { border-top: 0; padding-top: 0; }
+.site {
+  display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  padding: 14px 16px; border-radius: var(--radius-sm); background: var(--surface-2);
+}
 .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.name { font-weight: 600; overflow-wrap: anywhere; }
+.name { font-weight: 650; overflow-wrap: anywhere; }
 .views { font-size: 0.8125rem; color: var(--ink-2); }
-.views b { font-size: 1.125rem; color: var(--ink); font-variant-numeric: tabular-nums; }
-.facts { display: flex; flex-wrap: wrap; gap: 6px; }
+.views b { font-size: 1.25rem; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px; --pill-bg: var(--surface-3); }
 </style>

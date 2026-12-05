@@ -6,7 +6,8 @@ import type { Point } from "../../types";
 
 // One series of counts, one bar per step (an hour or a day), the last bar
 // ending now. Accent color: a single series needs no legend, the caption
-// names it. Each bar has a tooltip by pointer or keyboard.
+// names it. The current step's bar is the bright one, the rest are muted.
+// Each bar has a tooltip by pointer or keyboard.
 const props = withDefaults(
   defineProps<{ bars: Point[]; stepS: number; unit: string; height?: number }>(),
   { height: 48 },
@@ -63,8 +64,8 @@ const first = computed(() => {
 .bars-wrap { min-width: 0; }
 .bars { display: flex; align-items: flex-end; gap: 2px; border-bottom: 1px solid var(--axis); }
 .slot { flex: 1 1 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; min-width: 0; }
-.slot i { display: block; width: 100%; max-width: 20px; background: var(--accent); border-radius: 4px 4px 0 0; }
-.slot:hover i, .slot:focus-visible i { filter: brightness(1.12); }
+.slot i { display: block; width: 100%; max-width: 18px; background: color-mix(in oklab, var(--accent) 50%, transparent); border-radius: 4px 4px 0 0; transition: background 0.12s; }
+.slot:last-child i, .slot:hover i, .slot:focus-visible i { background: var(--accent-strong); }
 .slot:focus-visible { outline-offset: 0; }
 .axis { display: flex; justify-content: space-between; font-size: 0.6875rem; color: var(--ink-2); margin-top: 4px; }
 @media (forced-colors: active) { .slot i { forced-color-adjust: none; } }

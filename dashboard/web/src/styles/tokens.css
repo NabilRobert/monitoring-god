@@ -3,28 +3,84 @@
    single-series chart: its colors are too close to tell two series apart
    (checked with the dataviz validator), so no chart puts two side by side.
    Status (good, warning, critical) has its own fixed colors and always
-   comes with an icon and a word. Dark is its own set of steps, validated
-   against the dark surface, not an inversion. */
+   comes with an icon and a word.
+
+   Dark is the default look: deep indigo panels on a near-black page with a
+   violet glow. Light is its own set of steps, not an inversion. useTheme
+   sets data-theme, resolving "auto" from the device. */
 
 :root {
+  color-scheme: dark;
+  --font: "Plus Jakarta Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --page: #0e0c18;
+  --glow: radial-gradient(1100px 520px at 70% 115%, rgba(126, 114, 165, 0.3), transparent 70%),
+    radial-gradient(800px 420px at -10% -10%, rgba(63, 49, 99, 0.45), transparent 70%);
+  --chrome: #14111e;
+  --surface: #1a1727;
+  --surface-2: #231f34;
+  --surface-3: #2c2742;
+  --edge: rgba(178, 191, 199, 0.08);
+  --ink: #eceaf6;
+  --ink-2: #a19dc0;
+  --ink-3: #79759a;
+  --line: rgba(178, 191, 199, 0.09);
+  --axis: #3b3558;
+  --accent: #928fbd;
+  --accent-strong: #c4c1ee;
+  --accent-wash: rgba(146, 143, 189, 0.14);
+  --track: #2d2846;
+  --link: #bdb9e8;
+  --focus: #a0b6c1;
+  /* The status card: indigo when all is well, warmer when it needs a look. */
+  --hero: linear-gradient(135deg, #7e72a5 0%, #4b3d7a 55%, #3f3163 100%);
+  --hero-warning: linear-gradient(135deg, #8a6d2e 0%, #5b4a3a 50%, #3f3163 100%);
+  --hero-critical: linear-gradient(135deg, #a8383d 0%, #6e2f4f 50%, #3f3163 100%);
+  --hero-ink: #ffffff;
+  --hero-ink-2: rgba(255, 255, 255, 0.78);
+  /* The map: no views, then one lavender ramp, dim to bright. */
+  --map-empty: #241f34;
+  --map-low: #5d54a3;
+  --map-high: #e2e0fb;
+  --map-edge: #1a1727;
+  --good: #2fbf4a;
+  --warning: #fbb315;
+  --critical: #e5484d;
+  --good-wash: rgba(47, 191, 74, 0.14);
+  --warning-wash: rgba(251, 179, 21, 0.13);
+  --critical-wash: rgba(229, 72, 77, 0.17);
+  --good-ink: #7fe08f;
+  --warning-ink: #ffd27a;
+  --critical-ink: #ffb1b3;
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  --radius: 18px;
+  --radius-sm: 12px;
+}
+
+:root[data-theme="light"] {
   color-scheme: light;
-  --brand: #3f3163;
-  --brand-ink: #ffffff;
-  --brand-ink-2: #c9c6e4;
-  --page: #eef0f5;
+  --page: #eceef5;
+  --glow: radial-gradient(1100px 520px at 70% 115%, rgba(146, 143, 189, 0.26), transparent 70%);
+  --chrome: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f5f4fa;
+  --surface-2: #f4f3f9;
+  --surface-3: #e9e7f3;
+  --edge: rgba(63, 49, 99, 0.08);
   --ink: #221a3b;
   --ink-2: #5e5a7a;
-  --line: #e6e4ef;
+  --ink-3: #8a86a6;
+  --line: #e7e5ef;
   --axis: #c9c6d9;
   --accent: #7e72a5;
+  --accent-strong: #3f3163;
   --accent-wash: rgba(126, 114, 165, 0.12);
   --track: #e4e1f0;
   --link: #5b4f8a;
   --focus: #7e72a5;
+  --map-empty: #e6e4ee;
+  --map-low: #c9c5e4;
+  --map-high: #3f3163;
+  --map-edge: #ffffff;
   --good: #0aac23;
-  --warning: #fbb315;
   --critical: #dc3c3d;
   --good-wash: #e3f5e6;
   --warning-wash: #fdf1d6;
@@ -32,56 +88,5 @@
   --good-ink: #0b6b1c;
   --warning-ink: #7a5300;
   --critical-ink: #a32526;
-  --shadow: 0 1px 2px rgba(34, 26, 59, 0.06), 0 4px 16px rgba(34, 26, 59, 0.05);
-  --radius: 14px;
-}
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) {
-    color-scheme: dark;
-    --brand: #2c2350;
-    --brand-ink-2: #b9b6dc;
-    --page: #151127;
-    --surface: #1f1937;
-    --surface-2: #272043;
-    --ink: #eceaf6;
-    --ink-2: #aaa6cc;
-    --line: #2f2850;
-    --axis: #463d6e;
-    --accent: #928fbd;
-    --accent-wash: rgba(146, 143, 189, 0.16);
-    --track: #3a3262;
-    --link: #b9b6e0;
-    --focus: #a0b6c1;
-    --good-wash: rgba(10, 172, 35, 0.16);
-    --warning-wash: rgba(251, 179, 21, 0.14);
-    --critical-wash: rgba(220, 60, 61, 0.2);
-    --good-ink: #6fd97f;
-    --warning-ink: #ffd27a;
-    --critical-ink: #ffb3b3;
-    --shadow: none;
-  }
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --brand: #2c2350;
-  --brand-ink-2: #b9b6dc;
-  --page: #151127;
-  --surface: #1f1937;
-  --surface-2: #272043;
-  --ink: #eceaf6;
-  --ink-2: #aaa6cc;
-  --line: #2f2850;
-  --axis: #463d6e;
-  --accent: #928fbd;
-  --accent-wash: rgba(146, 143, 189, 0.16);
-  --track: #3a3262;
-  --link: #b9b6e0;
-  --focus: #a0b6c1;
-  --good-wash: rgba(10, 172, 35, 0.16);
-  --warning-wash: rgba(251, 179, 21, 0.14);
-  --critical-wash: rgba(220, 60, 61, 0.2);
-  --good-ink: #6fd97f;
-  --warning-ink: #ffd27a;
-  --critical-ink: #ffb3b3;
-  --shadow: none;
+  --shadow: 0 1px 2px rgba(34, 26, 59, 0.06), 0 6px 20px rgba(34, 26, 59, 0.06);
 }

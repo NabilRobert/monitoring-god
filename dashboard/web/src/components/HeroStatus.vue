@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { CircleCheck, OctagonAlert, TriangleAlert } from "@lucide/vue";
 import { computed } from "vue";
 import { plural } from "../format";
 import type { State } from "../types";
+import RingGauge from "./ui/RingGauge.vue";
 
-// The one headline: is anything wrong, and what.
+// The one headline: is anything wrong, and what. The ring beside it is how
+// many of the apps answer their probe right now.
 const props = defineProps<{ state: State }>();
 
 const title = computed(() => {
@@ -18,36 +21,66 @@ const title = computed(() => {
   return "All systems normal";
 });
 
-const subtitle = computed(() => {
+const facts = computed(() => {
   const s = props.state;
   const down = s.pipeline.filter((p) => !p.ok).length;
   return [
-    `${s.apps.filter((a) => a.up).length} of ${s.apps.length} apps up`,
     `${s.containers.filter((c) => c.state === "running").length} of ${s.containers.length} containers running`,
     down ? `${plural(down, "monitoring part")} down` : "monitoring healthy",
-  ].join(" · ");
+  ];
 });
 
-const icon = computed(() => ({ ok: "✓", warning: "!", critical: "!" })[props.state.overall]);
+const appsUp = computed(() => props.state.apps.filter((a) => a.up).length);
+const badge = computed(
+  () =>
+    ({
+      ok: { icon: CircleCheck, word: "Healthy" },
+      warning: { icon: TriangleAlert, word: "Needs a look" },
+      critical: { icon: OctagonAlert, word: "Urgent" },
+    })[props.state.overall],
+);
 </script>
 
 <template>
   <div class="hero" :class="state.overall">
-    <span class="icon" aria-hidden="true">{{ icon }}</span>
-    <div>
-      <h1 id="hero-title">{{ title }}</h1>
-      <p>{{ subtitle }}</p>
+    <div class="text">
+      <span class="badge"><component :is="badge.icon" :size="15" aria-hidden="true" />{{ badge.word }}</span>
+      <h2 id="hero-title">{{ title }}</h2>
+      <p class="facts">{{ facts.join(" · ") }}</p>
     </div>
+    <RingGauge
+      v-if="state.apps.length"
+      class="gauge"
+      :ratio="appsUp / state.apps.length"
+      :value="`${appsUp}/${state.apps.length}`"
+      caption="apps up"
+      label="Apps answering"
+      :size="112"
+      :stroke="10"
+    />
   </div>
 </template>
 
 <style scoped>
-.hero { display: flex; gap: 14px; align-items: center; padding: 18px; background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); }
-.icon { width: 48px; height: 48px; border-radius: 50%; flex: none; display: grid; place-items: center; font-size: 1.5rem; font-weight: 700; }
-.ok .icon { background: var(--good-wash); color: var(--good-ink); }
-.warning .icon { background: var(--warning-wash); color: var(--warning-ink); }
-.critical .icon { background: var(--critical-wash); color: var(--critical-ink); }
-h1 { font-size: 1.375rem; line-height: 1.2; }
-p { margin: 4px 0 0; color: var(--ink-2); font-size: 0.875rem; }
-@media (min-width: 720px) { h1 { font-size: 1.625rem; } }
+.hero {
+  position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 20px; border-radius: var(--radius); background: var(--hero); color: var(--hero-ink); box-shadow: var(--shadow);
+  --ring-track: rgba(255, 255, 255, 0.18); --ring-fill: #ffffff; --ring-caption: var(--hero-ink-2);
+}
+/* A soft light in the corner, like a glassy card. */
+.hero::after {
+  content: ""; position: absolute; right: -90px; top: -130px; width: 340px; height: 340px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.16), transparent 65%); pointer-events: none;
+}
+.warning { background: var(--hero-warning); }
+.critical { background: var(--hero-critical); }
+.text { display: flex; flex-direction: column; gap: 8px; min-width: 0; position: relative; z-index: 1; }
+.badge {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16); font-size: 0.75rem; font-weight: 650; letter-spacing: 0.02em;
+}
+h2 { font-size: 1.5rem; line-height: 1.15; font-weight: 700; }
+.facts { margin: 0; color: var(--hero-ink-2); font-size: 0.8125rem; }
+.gauge { position: relative; z-index: 1; }
+@media (min-width: 720px) { .hero { padding: 24px 28px; } h2 { font-size: 1.875rem; } }
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Container as ContainerIcon } from "@lucide/vue";
 import { computed } from "vue";
 import { bytes, plural } from "../format";
 import type { Container } from "../types";
@@ -26,7 +27,7 @@ const hint = computed(() => `${plural(props.containers.length, "container")} in 
 </script>
 
 <template>
-  <CardSection title="Containers" :hint="hint">
+  <CardSection title="Containers" :icon="ContainerIcon" :hint="hint">
     <p v-if="!containers.length" class="empty">No containers reported yet: is the host collector's cron job installed?</p>
     <ul v-else class="groups">
       <li v-for="g in groups" :key="g.name">

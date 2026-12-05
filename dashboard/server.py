@@ -33,6 +33,8 @@ CONTENT_TYPES = {
     ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".svg": "image/svg+xml",
+    # The self-hosted font (web/src/main.ts).
+    ".woff2": "font/woff2",
 }
 MAX_HOOK_BODY = 1 << 20
 STATE_CACHE_S = 20
@@ -43,7 +45,7 @@ PAGE_SIZE = 50
 RANGES = {"24h": 1, "7d": 7, "30d": 30}
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
-        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
         "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
     ),
     "X-Content-Type-Options": "nosniff",

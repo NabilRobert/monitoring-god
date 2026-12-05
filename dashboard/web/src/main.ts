@@ -1,5 +1,6 @@
 import { createApp } from "vue";
 import App from "./App.vue";
+import "@fontsource-variable/plus-jakarta-sans";
 import "./styles/tokens.css";
 import "./styles/base.css";
 

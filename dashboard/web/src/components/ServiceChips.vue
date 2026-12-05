@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Cog } from "@lucide/vue";
 import { computed } from "vue";
 import type { Unit } from "../types";
 import CardSection from "./ui/CardSection.vue";
@@ -15,7 +16,7 @@ const tone = (active: string) => (active === "active" ? "good" : active === "fai
 </script>
 
 <template>
-  <CardSection title="Services" hint="systemd">
+  <CardSection title="Services" :icon="Cog" hint="systemd">
     <p v-if="!chips.length" class="empty">No report from the host collector yet.</p>
     <ul v-else class="chips">
       <li v-for="u in chips" :key="u.unit" class="chip">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Workflow } from "@lucide/vue";
 import type { PipelineCheck } from "../types";
 import CardSection from "./ui/CardSection.vue";
 import StatusMark from "./ui/StatusMark.vue";
@@ -7,7 +8,7 @@ defineProps<{ checks: PipelineCheck[] }>();
 </script>
 
 <template>
-  <CardSection title="Monitoring" hint="the stack itself">
+  <CardSection title="Monitoring" :icon="Workflow" hint="the stack itself">
     <ul class="checks">
       <li v-for="c in checks" :key="c.name" class="check">
         <StatusMark :tone="c.ok ? 'good' : 'critical'" :label="c.name" />

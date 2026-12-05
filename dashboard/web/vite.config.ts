@@ -7,6 +7,9 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [vue()],
   build: {
+    // Never inline assets as data: URLs: the CSP allows fonts and images
+    // from the page's own origin only (dashboard/server.py).
+    assetsInlineLimit: 0,
     outDir: fileURLToPath(new URL("../static", import.meta.url)),
     emptyOutDir: true,
   },

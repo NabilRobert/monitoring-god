@@ -1,26 +1,34 @@
 /* Page-wide rules only; each component styles itself (scoped). */
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; scroll-padding-top: 112px; -webkit-text-size-adjust: 100%; }
+html { scroll-behavior: smooth; scroll-padding-top: 84px; -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
-  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
-  background: var(--page);
+  font: 15px/1.45 var(--font);
+  /* Plus Jakarta's space is narrow (0.19em); this brings it to a readable 0.26em. */
+  word-spacing: 0.07em;
+  background: var(--glow), var(--page);
+  background-attachment: fixed;
   color: var(--ink);
+  min-height: 100vh;
 }
-h1, h2, h3 { margin: 0; font-weight: 650; }
+h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -0.01em; }
 a { color: var(--link); }
 ul, ol { list-style: none; margin: 0; padding: 0; }
-:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+button { font: inherit; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 [hidden] { display: none !important; }
 
-.hint { color: var(--ink-2); font-size: 0.8125rem; font-weight: 400; }
+.hint { color: var(--ink-2); font-size: 0.8125rem; font-weight: 450; letter-spacing: 0; }
 .num { font-variant-numeric: tabular-nums; }
 .empty { color: var(--ink-2); font-size: 0.875rem; padding: 6px 0; margin: 0; }
 .error-banner {
   background: var(--warning-wash); color: var(--warning-ink); border-radius: 10px;
   padding: 8px 12px; font-size: 0.875rem; margin: 0;
 }
+
+/* Thin, quiet scrollbars inside panels. */
+* { scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
