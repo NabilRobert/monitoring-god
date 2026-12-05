@@ -119,6 +119,30 @@ class World:
     # The dashboard's copy of Fern's messages, newest first.
     messages: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
     feed_asks: list[int] = field(default_factory=list[int])
+    # The 24 h traffic summary, each site's detail, and the login messages.
+    traffic: dict[str, Any] = field(default_factory=dict[str, Any])
+    details: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
+    login_items: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    asked: list[str] = field(default_factory=list[str])
+
+    def sources(self) -> Sources:
+        return Sources(
+            state=self.read_state,
+            probe=self.probe,
+            feed=self.read_feed,
+            traffic=self.read_traffic,
+            logins=self.read_logins,
+        )
+
+    def read_traffic(self, site: str) -> dict[str, Any]:
+        if self.broken == "traffic":
+            raise SourceDown("the dashboard didn't answer (URLError)")
+        self.asked.append(f"traffic:{site}")
+        return self.details.get(site, {"site": None}) if site else self.traffic
+
+    def read_logins(self, range_name: str) -> list[dict[str, Any]]:
+        self.asked.append(f"logins:{range_name}")
+        return self.login_items
 
     def read_state(self) -> dict[str, Any]:
         if self.broken == "state":
@@ -184,7 +208,7 @@ def rig(tmp_path: Path) -> Rig:
     b = Bot(
         tg,
         rotator,
-        Sources(state=world.read_state, probe=world.probe, feed=world.read_feed),
+        world.sources(),
         BotConfig(
             tz=WIB,
             owner_id="",
@@ -214,7 +238,7 @@ def test_a_set_owner_id_is_who_counts_in_a_group_chat(rig: Rig, tmp_path: Path) 
     b = Bot(
         rig.tg,
         rig.rotator,
-        Sources(state=rig.world.read_state, probe=rig.world.probe, feed=rig.world.read_feed),
+        rig.world.sources(),
         BotConfig(tz=WIB, owner_id="777", login_every_s=600, clock=lambda: NOW),
     )
     Rig(b, rig.tg, rig.rotator, rig.world).say("/help")
@@ -247,14 +271,15 @@ def test_help_lists_each_command_built_and_answers_anything_unknown(rig: Rig) ->
     for command, _ in replies.COMMANDS:
         assert command == "help" or f"/{command} " in help_text, command
     assert "/check list" in help_text and "<b>Something fired</b>" in help_text
-    # Only what's built: step 3's and 4's commands aren't offered yet.
-    assert "/traffic" not in help_text and "/silence" not in help_text
+    # Only what's built: step 4's silences aren't offered yet.
+    assert "/silence" not in help_text and "<b>Visitors</b>" in help_text
 
 
 def test_the_command_menu_is_set_on_start_and_a_refusal_is_not_fatal(rig: Rig) -> None:
     rig.bot.start()
     assert [c for c, _ in rig.tg.commands] == [
-        "status", "ping", "alerts", "feed", "apps", "check", "server", "containers", "login", "help"
+        "status", "ping", "alerts", "feed", "apps", "check", "server", "containers", "traffic",
+        "logins", "login", "help"
     ]  # fmt: skip
     assert all(len(d) <= 256 for _, d in rig.tg.commands)
 
@@ -265,7 +290,7 @@ def test_the_command_menu_is_set_on_start_and_a_refusal_is_not_fatal(rig: Rig) -
     Bot(
         Refusing(Path()),
         rig.rotator,
-        Sources(state=rig.world.read_state, probe=rig.world.probe, feed=rig.world.read_feed),
+        rig.world.sources(),
         BotConfig(tz=WIB, owner_id="", login_every_s=0),
     ).start()
 
@@ -717,6 +742,178 @@ def test_a_long_answer_is_cut_at_a_line_within_telegram_s_limit(rig: Rig) -> Non
     assert text.count("<blockquote>") == text.count("</blockquote>")
 
 
+# ---- /traffic ----
+
+SHOP, BLOG = "shop.example.org", "blog.example.org"
+
+
+def site_row(name: str, views: int, visitors: float, **more: Any) -> dict[str, Any]:
+    return {"site": name, "views": views, "visitors_per_day": visitors, **more}
+
+
+def traffic_world(rig: Rig) -> None:
+    rig.world.traffic = {
+        "range": "24h",
+        "sites": [site_row(SHOP, 1234, 210.4), site_row(BLOG, 1, 1.0)],
+        "countries": [
+            {"country": "ID", "views": 800},
+            {"country": "T1", "views": 30},
+            {"country": "XX", "views": 9},
+            {"country": "SG", "views": 2},
+        ],
+    }
+    rig.world.details[SHOP] = {
+        "site": site_row(SHOP, 1234, 210.4, error_ratio=0.0042, p95_s=0.85),
+        "top_pages": [{"path": "/", "views": 600}, {"path": "/cart<", "views": 50}],
+        "countries": [{"country": "ID", "views": 800}],
+    }
+
+
+def test_traffic_shows_each_site_and_the_top_countries_with_a_button_each(rig: Rig) -> None:
+    traffic_world(rig)
+    rig.say("/traffic")
+    text, buttons = rig.tg.sent[0]
+    assert text.splitlines() == [
+        "<b>Visitors, last 24 h</b>",
+        "shop.example.org · 1,234 views · 210 visitors",
+        "blog.example.org · 1 view · 1 visitor",
+        "Top countries: 🇮🇩 ID 800 · Tor 30 · Unknown 9",
+    ]
+    assert buttons == [[(SHOP, f"traffic:{SHOP}"), (BLOG, f"traffic:{BLOG}")]]
+
+
+def test_traffic_for_one_site_by_its_first_name(rig: Rig) -> None:
+    traffic_world(rig)
+    rig.say("/traffic SHOP")
+    assert rig.tg.texts()[0].splitlines() == [
+        "<b>shop.example.org</b> · last 24 h",
+        "Page views 1,234 · visitors 210",
+        "Server errors 0.4% · slowest 5% over 850 ms",
+        "Top pages: / 600 · /cart&lt; 50",
+        "Top countries: 🇮🇩 ID 800",
+    ]
+    assert rig.world.asked == ["traffic:", f"traffic:{SHOP}"]
+
+
+def test_a_site_button_answers_in_a_new_message(rig: Rig) -> None:
+    traffic_world(rig)
+    rig.tap(f"traffic:{SHOP}")
+    assert rig.tg.edits == []
+    assert rig.tg.texts()[0].startswith("<b>shop.example.org</b> · last 24 h")
+
+
+def test_traffic_list_unknown_and_ambiguous_names(rig: Rig) -> None:
+    traffic_world(rig)
+    rig.world.traffic["sites"].append(site_row("shop.example.net", 3, 1))
+    rig.say("/traffic list")
+    rig.say("/traffic wiki")
+    rig.say("/traffic shop")
+    rig.say("/traffic shop.example.net")
+    texts = rig.tg.texts()
+    assert texts[0] == "I count:\nshop.example.org\nblog.example.org\nshop.example.net"
+    assert texts[1].startswith("I don't count a site called wiki.\n\nI count:")
+    assert texts[2] == (
+        "More than one site starts with shop: shop.example.org, shop.example.net. Say which."
+    )
+    # The full name settles it.
+    assert rig.world.asked[-1] == "traffic:shop.example.net"
+
+
+def test_traffic_with_nothing_counted_or_the_metrics_down(rig: Rig) -> None:
+    rig.world.traffic = {"sites": [], "countries": []}
+    rig.say("/traffic")
+    rig.world.traffic = {"sites": [], "error": "VictoriaMetrics didn't answer"}
+    rig.say("/traffic")
+    rig.world.broken = "traffic"
+    rig.say("/traffic")
+    texts = rig.tg.texts()
+    assert texts[0] == "No traffic counted in the last 24 h."
+    assert (
+        texts[1] == "I can't tell right now: the traffic counts didn't load. Try again in a minute."
+    )
+    assert texts[2].startswith("I can't tell right now: the dashboard didn't answer")
+
+
+def test_a_site_that_vanished_between_the_two_asks(rig: Rig) -> None:
+    traffic_world(rig)
+    del rig.world.details[SHOP]
+    rig.say("/traffic shop")
+    assert rig.tg.texts()[0].startswith("I can't tell right now: the traffic counts")
+
+
+def test_countries_read_as_flags_or_words() -> None:
+    assert replies.country("id") == "🇮🇩 ID"
+    assert [replies.country(c) for c in ("T1", "XX", "", "1A", "ABC")] == [
+        "Tor", "Unknown", "Unknown", "Unknown", "Unknown"
+    ]  # fmt: skip
+
+
+# ---- /logins ----
+
+
+def login_alert(
+    name: str, summary: str, starts: str, event: str = "", status: str = "firing"
+) -> dict[str, Any]:
+    labels = {"alertname": name, **({"event_id": event} if event else {})}
+    return {
+        "status": status,
+        "labels": labels,
+        "annotations": {"summary": summary},
+        "startsAt": starts,
+    }
+
+
+def test_logins_lists_each_event_once_newest_first(rig: Rig) -> None:
+    ssh = login_alert(
+        "SSHLogin", "SSH login: deploy (publickey) from 203.0.113.7", "2026-12-05T01:50:00Z", "e1"
+    )
+    sudo = login_alert(
+        "SudoCommand", "sudo: arthur ran as root: apt <upgrade>", "2026-12-05T02:10:00Z", "e2"
+    )
+    refused = login_alert("SudoAuthFailure", "sudo refused for mallory", "2026-12-05T02:20:00Z")
+    rig.world.login_items = [
+        {"id": 3, "alerts": [refused, login_alert("AppDown", "x", "2026-12-05T02:30:00Z")]},
+        {"id": 2, "alerts": [sudo, {**ssh, "status": "resolved"}]},
+        {"id": 1, "alerts": [ssh]},
+        {"id": 0, "alerts": [ssh]},  # the same event, repeated
+    ]  # fmt: skip
+    rig.say("/logins")
+    text, buttons = rig.tg.sent[0]
+    assert text.splitlines() == [
+        "<b>Logins and sudo, last 24 h</b> · 3",
+        "⛔ Dec 5 09:20 · sudo refused for mallory",
+        "🛠 Dec 5 09:10 · sudo: arthur ran as root: apt &lt;upgrade&gt;",
+        "🔑 Dec 5 08:50 · SSH login: deploy (publickey) from 203.0.113.7",
+    ]
+    assert buttons == [[("24 h", "logins:24h"), ("7 days", "logins:7d")]]
+    assert rig.world.asked == ["logins:24h"]
+
+
+def test_logins_range_and_its_buttons_edit_in_place(rig: Rig) -> None:
+    rig.say("/logins 7d")
+    rig.tap("logins:24h", message_id=9)
+    rig.tap("logins:7d", message_id=9)
+    assert rig.tg.texts() == ["No SSH logins or sudo in the last 7 days. All quiet~"]
+    assert [e[1] for e in rig.tg.edits] == [
+        "No SSH logins or sudo in the last 24 h. All quiet~",
+        "No SSH logins or sudo in the last 7 days. All quiet~",
+    ]
+    assert rig.world.asked == ["logins:7d", "logins:24h", "logins:7d"]
+    assert [replies.logins_range(a) for a in ("", "7", "week", "30d")] == ["24h", "7d", "7d", "24h"]
+
+
+def test_logins_beyond_the_cap_point_to_the_dashboard(rig: Rig) -> None:
+    rig.world.login_items = [
+        {"alerts": [login_alert("SSHLogin", f"login {i}", f"2026-12-05T01:{i:02d}:00Z", f"e{i}")]}
+        for i in range(35)
+    ]
+    rig.say("/logins")
+    lines = rig.tg.texts()[0].splitlines()
+    assert lines[0] == "<b>Logins and sudo, last 24 h</b> · 35"
+    assert len(lines) == 1 + replies.LOGINS_MAX + 1
+    assert lines[1].endswith("login 34") and lines[-1] == "… 5 more on the dashboard"
+
+
 # ---- The loop ----
 
 
@@ -751,7 +948,7 @@ def test_telegram_down_is_reported_to_the_loop_and_a_failed_reply_is_not(rig: Ri
     b = Bot(
         tg,
         rig.rotator,
-        Sources(state=rig.world.read_state, probe=rig.world.probe, feed=rig.world.read_feed),
+        rig.world.sources(),
         BotConfig(tz=WIB, owner_id="", login_every_s=0, clock=lambda: NOW),
     )
     assert b.poll_once(0)
@@ -797,7 +994,7 @@ def test_the_loop_backs_off_while_telegram_is_down_and_resets_after(rig: Rig) ->
     b = Bot(
         rig.tg,
         rig.rotator,
-        Sources(state=rig.world.read_state, probe=rig.world.probe, feed=rig.world.read_feed),
+        rig.world.sources(),
         BotConfig(tz=WIB, owner_id="", login_every_s=0, clock=lambda: NOW, sleep=sleep),
     )
     with pytest.raises(Stop):

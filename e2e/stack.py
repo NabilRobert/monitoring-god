@@ -136,3 +136,34 @@ def wait_for_metric(promql: str, timeout: float = 90.0) -> list[dict[str, object
 def parse_go_time(text: str) -> datetime:
     """Go prints up to 9 fractional digits; Python's parser takes at most 6."""
     return datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", text))
+
+
+# The one site the test stack's front Caddy log has.
+DEMO_SITE = "demo.example"
+
+
+def caddy_request(uri: str, ua: str, ip: str, status: int = 200, ctype: str = "text/html") -> str:
+    """One line of the front Caddy's JSON access log."""
+    return json.dumps(
+        {
+            "ts": time.time(),
+            "logger": "http.log.access.log0",
+            "msg": "handled request",
+            "request": {
+                "client_ip": "172.70.1.2",
+                "method": "GET",
+                "host": DEMO_SITE,
+                "uri": uri,
+                "headers": {
+                    "User-Agent": [ua],
+                    "Accept": ["text/html"],
+                    "Cf-Ipcountry": ["ID"],
+                    "Cf-Connecting-Ip": [ip],
+                },
+            },
+            "duration": 0.02,
+            "size": 1000,
+            "status": status,
+            "resp_headers": {"Content-Type": [ctype]},
+        }
+    )

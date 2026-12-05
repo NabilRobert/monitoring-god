@@ -147,7 +147,7 @@ below.
    ([ADR-016](docs/adr/0016-fern-answers-commands.md)).
 2. **`/apps`, `/server`, `/containers`, `/feed`, `/ping`:** the rest of the
    dashboard, in the chat. **Built.**
-3. **`/traffic`, `/logins`:** nice to have.
+3. **`/traffic`, `/logins`:** nice to have. **Built.**
 4. **`/silence`, `/silences`, `/unsilence`:** last, and only if Arthur wants
    them (see the rules below).
 

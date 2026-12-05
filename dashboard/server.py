@@ -40,6 +40,9 @@ MAX_HOOK_BODY = 1 << 20
 STATE_CACHE_S = 20
 # Traffic counts move by the minute; each range is cached on its own.
 TRAFFIC_CACHE_S = 60
+# Fern's /logins: who has been on the server (deploy/vector/security.yaml).
+LOGIN_ALERTS = ("SSHLogin", "SudoCommand", "SudoAuthFailure")
+LOGINS_RANGES = {"24h": 86400.0, "7d": 7 * 86400.0}
 GATE_CACHE_S = 30
 PAGE_SIZE = 50
 RANGES = {"24h": 1, "7d": 7, "30d": 30}
@@ -119,6 +122,16 @@ class App:
                 body = json.dumps(traffic.build_or_error(self.vm, range_name, now)).encode()
                 self._traffic[range_name] = (now, body)
             return body
+
+    def site_traffic_json(self, site: str) -> bytes:
+        summary = json.loads(self.traffic_json("24h"))
+        return json.dumps(traffic.site_detail_or_error(self.vm, summary, site)).encode()
+
+    def logins_json(self, range_name: str, now: float | None = None) -> bytes:
+        now = time.time() if now is None else now
+        window = LOGINS_RANGES.get(range_name, LOGINS_RANGES["24h"])
+        items = self.store.firing(since=now - window, alertnames=LOGIN_ALERTS)
+        return json.dumps({"items": items}).encode()
 
     def feed_json(self, params: dict[str, str], now: float | None = None) -> bytes:
         now = time.time() if now is None else now
@@ -235,20 +248,28 @@ class UIHandler(Handler):
 
 class HookHandler(Handler):
     """The unpublished port: Alertmanager posts here, and Fern (gate/bot.py)
-    reads the state here, without the gate's cookie. No Caddy block routes
-    to it: only this stack's containers reach it, and the front Caddy, which
-    shares monitor_front and already sees every signed-in page (ADR-016)."""
+    reads the state, feed, traffic and logins here, without the gate's
+    cookie. No Caddy block routes to it: only this stack's containers reach
+    it, and the front Caddy, which shares monitor_front and already sees
+    every signed-in page (ADR-016)."""
 
     def do_GET(self) -> None:
         url = urllib.parse.urlsplit(self.path)
         if url.path == "/state":
             return self._send(200, self.app.state_json(), "application/json")
+        params = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
         if url.path == "/feed":
             # The last 30 days, newest first; `before` pages back (/feed in Telegram).
-            before = urllib.parse.parse_qs(url.query).get("before", [""])[0]
-            body = self.app.feed_json({"range": "30d", "before": before})
-            return self._send(200, body, "application/json")
-        self._send(404, b"not found\n")
+            body = self.app.feed_json({"range": "30d", "before": params.get("before", "")})
+        elif url.path == "/traffic":
+            # The last 24 h for every site, or one site's detail (/traffic in Telegram).
+            site = params.get("site", "")
+            body = self.app.site_traffic_json(site) if site else self.app.traffic_json("24h")
+        elif url.path == "/logins":
+            body = self.app.logins_json(params.get("range", "24h"))
+        else:
+            return self._send(404, b"not found\n")
+        self._send(200, body, "application/json")
 
     def do_POST(self) -> None:
         if urllib.parse.urlsplit(self.path).path != "/alertmanager":

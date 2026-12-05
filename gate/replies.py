@@ -8,6 +8,7 @@ calm and short, a "~" or one emoji at most; the facts stay plain."""
 
 import html
 import re
+from collections.abc import Callable
 from datetime import datetime, tzinfo
 from typing import Any, cast
 
@@ -24,6 +25,8 @@ COMMANDS: list[tuple[str, str]] = [
     ("check", "Probe an app right now, e.g. after a deploy"),
     ("server", "Memory, disk, load, swap, uptime, reboot needed"),
     ("containers", "Only the containers that need a look"),
+    ("traffic", "Page views per site in the last 24 h, and where visitors came from"),
+    ("logins", "SSH logins and sudo alerts in the last 24 h or 7 days"),
     ("login", "A new dashboard login, pinned. Signs everyone out"),
     ("help", "What each command does"),
 ]
@@ -59,6 +62,18 @@ HELP: list[tuple[str, list[str]]] = [
             "/containers — only the containers that need a look",
         ],
     ),
+    (
+        "Visitors",
+        [
+            "/traffic — page views per site in the last 24 h, and the top countries; tap a site",
+            "/traffic <i>site</i> — one site: views, visitors, errors, speed, top pages",
+            "/traffic list — the site names I count",
+        ],
+    ),
+    (
+        "On the server",
+        ["/logins 7d — SSH logins and sudo alerts in the last 7 days (24h if you leave it out)"],
+    ),
     ("Access", ["/login — a new dashboard login, pinned. Asks first: it signs everyone out"]),
 ]
 # Buttons in a row before the next row starts.
@@ -70,6 +85,11 @@ MAX_TEXT = 3900
 # /feed shows 5 messages unless asked, and at most this many.
 FEED_DEFAULT = 5
 FEED_MAX = 20
+# /logins lists at most this many; the rest are on the dashboard.
+LOGINS_MAX = 30
+# Fern's /logins: who has been on the server (deploy/vector/security.yaml).
+LOGIN_MARKS = {"SSHLogin": "🔑", "SudoCommand": "🛠", "SudoAuthFailure": "⛔"}
+LOGIN_RANGES = {"24h": "24 h", "7d": "7 days"}
 
 
 def _obj(value: Any) -> dict[str, Any]:
@@ -549,3 +569,127 @@ def feed(items: list[dict[str, Any]], n: int, older: bool, tz: tzinfo) -> tuple[
 def feed_count(arg: str) -> int:
     """/feed 10 shows 10; no number, or nonsense, shows 5; never more than 20."""
     return min(int(arg), FEED_MAX) if arg.isdigit() and int(arg) > 0 else FEED_DEFAULT
+
+
+# ---- /traffic ----
+
+
+def country(code: str) -> str:
+    """ "ID" as its flag and code; Cloudflare's own codes as words."""
+    if code == "T1":
+        return "Tor"
+    if len(code) != 2 or not code.isascii() or not code.isalpha() or code == "XX":
+        return "Unknown"
+    flag = "".join(chr(0x1F1E6 + ord(c) - ord("A")) for c in code.upper())
+    return f"{flag} {code.upper()}"
+
+
+def _tops(rows: list[Any], key: str, label: Callable[[str], str]) -> str:
+    return " · ".join(
+        f"{label(str(_obj(r).get(key, '')))} {int(_obj(r).get('views', 0)):,}" for r in rows[:3]
+    )
+
+
+def site_names(summary: dict[str, Any]) -> list[str]:
+    return [str(_obj(r).get("site")) for r in _list(summary.get("sites")) if _obj(r).get("site")]
+
+
+def match_site(arg: str, names: list[str]) -> list[str]:
+    """A full name, or its first part: "shop" for shop.example.org."""
+    want = arg.lower().strip()
+    exact = [n for n in names if n.lower() == want]
+    return exact or [n for n in names if n.lower().split(".")[0] == want]
+
+
+def traffic_summary(summary: dict[str, Any]) -> tuple[str, Buttons]:
+    rows = [_obj(r) for r in _list(summary.get("sites"))]
+    if not rows:
+        return "No traffic counted in the last 24 h.", []
+    lines = ["<b>Visitors, last 24 h</b>"]
+    for r in rows:
+        visitors = round(float(r.get("visitors_per_day") or 0))
+        views = int(r.get("views") or 0)
+        lines.append(
+            f"{_e(r.get('site'))} · {views:,} view{'' if views == 1 else 's'}"
+            f" · {visitors:,} visitor{'' if visitors == 1 else 's'}"
+        )
+    countries = _list(summary.get("countries"))
+    if countries:
+        lines.append(f"Top countries: {_e(_tops(countries, 'country', country))}")
+    picks = [(n, t) for n in site_names(summary) if len((t := f"traffic:{n}").encode()) <= 64]
+    rows_ = [picks[i : i + 2] for i in range(0, len(picks), 2)]
+    return "\n".join(lines), rows_
+
+
+def traffic_site(detail: dict[str, Any]) -> str:
+    r = _obj(detail.get("site"))
+    visitors = round(float(r.get("visitors_per_day") or 0))
+    lines = [
+        f"<b>{_e(r.get('site'))}</b> · last 24 h",
+        f"Page views {int(r.get('views') or 0):,} · visitors {visitors:,}",
+    ]
+    speed = [f"Server errors {percent(r.get('error_ratio'), 1)}"]
+    if r.get("p95_s") is not None:
+        speed.append(f"slowest 5% over {duration(r['p95_s'])}")
+    lines.append(" · ".join(speed))
+    pages = _list(detail.get("top_pages"))
+    if pages:
+        lines.append(f"Top pages: {_e(_tops(pages, 'path', str))}")
+    countries = _list(detail.get("countries"))
+    if countries:
+        lines.append(f"Top countries: {_e(_tops(countries, 'country', country))}")
+    return "\n".join(lines)
+
+
+def site_list(names: list[str]) -> str:
+    if not names:
+        return "No traffic counted in the last 24 h."
+    return "I count:\n" + "\n".join(_e(n) for n in names)
+
+
+def no_such_site(arg: str, names: list[str], matches: list[str]) -> str:
+    if matches:
+        return f"More than one site starts with {_e(arg)}: {_e(', '.join(matches))}. Say which."
+    return f"I don't count a site called {_e(arg)}.\n\n{site_list(names)}"
+
+
+# ---- /logins ----
+
+
+def logins_range(arg: str) -> str:
+    """ "7d" (or "7", "week") for a week; anything else is the last 24 h."""
+    return "7d" if arg.strip().lower() in ("7d", "7", "week", "7days") else "24h"
+
+
+def _login_events(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each event once, newest first: a repeated message carries the same ones."""
+    seen: set[str] = set()
+    events: list[dict[str, Any]] = []
+    for m in items:
+        for a in (_obj(x) for x in _list(m.get("alerts"))):
+            labels = _obj(a.get("labels"))
+            if a.get("status") != "firing" or labels.get("alertname") not in LOGIN_MARKS:
+                continue
+            summary = str(_obj(a.get("annotations")).get("summary", ""))
+            key = str(labels.get("event_id") or f"{a.get('startsAt')}|{summary}")
+            if key not in seen:
+                seen.add(key)
+                events.append(a)
+    return sorted(events, key=lambda a: str(a.get("startsAt", "")), reverse=True)
+
+
+def logins(items: list[dict[str, Any]], range_name: str, tz: tzinfo) -> tuple[str, Buttons]:
+    span_ = LOGIN_RANGES.get(range_name, "24 h")
+    buttons: Buttons = [[("24 h", "logins:24h"), ("7 days", "logins:7d")]]
+    events = _login_events(items)
+    if not events:
+        return f"No SSH logins or sudo in the last {span_}. All quiet~", buttons
+    lines = [f"<b>Logins and sudo, last {span_}</b> · {len(events)}"]
+    for a in events[:LOGINS_MAX]:
+        labels, notes = _obj(a.get("labels")), _obj(a.get("annotations"))
+        mark = LOGIN_MARKS.get(str(labels.get("alertname")), "•")
+        what = notes.get("summary") or spaced(str(labels.get("alertname")))
+        lines.append(f"{mark} {when(str(a.get('startsAt', '')), tz)} · {_e(what)}")
+    if len(events) > LOGINS_MAX:
+        lines.append(f"… {len(events) - LOGINS_MAX} more on the dashboard")
+    return "\n".join(lines), buttons

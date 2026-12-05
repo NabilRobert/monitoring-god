@@ -1,7 +1,6 @@
 """End to end: probes and host metrics → VictoriaMetrics → vmalert →
 Alertmanager → the Telegram stand-in. Needs Docker."""
 
-import json
 import time
 from pathlib import Path
 from typing import cast
@@ -10,6 +9,7 @@ import pytest
 
 from e2e.stack import (
     OUT,
+    caddy_request,
     compose,
     query_metrics,
     record_latency,
@@ -82,33 +82,6 @@ def value_of(result: list[dict[str, object]]) -> str:
     sample = result[0]["value"]
     assert isinstance(sample, list)
     return str(cast(list[object], sample)[1])
-
-
-def caddy_request(uri: str, ua: str, ip: str, status: int = 200, ctype: str = "text/html") -> str:
-    """One line of the front Caddy's JSON access log."""
-    return json.dumps(
-        {
-            "ts": time.time(),
-            "logger": "http.log.access.log0",
-            "msg": "handled request",
-            "request": {
-                "client_ip": "172.70.1.2",
-                "method": "GET",
-                "host": "demo.example",
-                "uri": uri,
-                "headers": {
-                    "User-Agent": [ua],
-                    "Accept": ["text/html"],
-                    "Cf-Ipcountry": ["ID"],
-                    "Cf-Connecting-Ip": [ip],
-                },
-            },
-            "duration": 0.02,
-            "size": 1000,
-            "status": status,
-            "resp_headers": {"Content-Type": [ctype]},
-        }
-    )
 
 
 def test_traffic_from_the_caddy_log_is_counted(stack: Path):

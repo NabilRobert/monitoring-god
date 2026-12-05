@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Protocol, cast
 
 from gate import lookup, replies
+from gate.config import BotSettings
 from gate.lookup import Probe, SourceDown
 from gate.telegram import Buttons, Telegram, TelegramError
 
@@ -54,13 +55,19 @@ class Sources:
     probe: Callable[[str, str], Probe]
     # The messages Fern sent, newest first; before a message's id when given.
     feed: Callable[[int], list[dict[str, Any]]]
+    # The last 24 h of traffic for every site, or one site's detail.
+    traffic: Callable[[str], dict[str, Any]]
+    # The SSH login and sudo messages in a range ("24h" or "7d").
+    logins: Callable[[str], list[dict[str, Any]]]
 
 
-def live_sources(state_url: str, feed_url: str, blackbox_url: str) -> Sources:
+def live_sources(b: BotSettings) -> Sources:
     return Sources(
-        state=lambda: lookup.state(state_url),
-        probe=lambda app, target: lookup.probe(blackbox_url, app, target),
-        feed=lambda before: lookup.feed(feed_url, before),
+        state=lambda: lookup.state(b.state_url),
+        probe=lambda app, target: lookup.probe(b.blackbox_url, app, target),
+        feed=lambda before: lookup.feed(b.feed_url, before),
+        traffic=lambda site: lookup.traffic(b.traffic_url, site),
+        logins=lambda range_name: lookup.logins(b.logins_url, range_name),
     )
 
 
@@ -195,6 +202,8 @@ class Bot:
             "check": self._check,
             "server": from_state(replies.server),
             "containers": from_state(replies.containers),
+            "traffic": self._traffic,
+            "logins": lambda arg: self._logins(replies.logins_range(arg)),
             "login": lambda _: self._login_ask(),
         }
 
@@ -213,6 +222,26 @@ class Bot:
         except SourceDown as e:
             text, buttons = replies.trouble(str(e)), []
         self._tg.send(replies.fit(text), buttons=buttons)
+
+    def _traffic(self, arg: str) -> Answer:
+        summary = self._src.traffic("")
+        if summary.get("error"):
+            return replies.trouble("the traffic counts didn't load"), []
+        names = replies.site_names(summary)
+        if not arg:
+            return replies.traffic_summary(summary)
+        if arg.lower() == "list":
+            return replies.site_list(names), []
+        matches = replies.match_site(arg, names)
+        if len(matches) != 1:
+            return replies.no_such_site(arg, names, matches), []
+        detail = self._src.traffic(matches[0])
+        if detail.get("error") or not detail.get("site"):
+            return replies.trouble("the traffic counts didn't load"), []
+        return replies.traffic_site(detail), []
+
+    def _logins(self, range_name: str) -> Answer:
+        return replies.logins(self._src.logins(range_name), range_name, self._cfg.tz)
 
     def _feed(self, n: int, before: int) -> Answer:
         return replies.feed(self._src.feed(before)[: n + 1], n, bool(before), self._cfg.tz)
@@ -256,6 +285,11 @@ class Bot:
         if tag in ("alerts", "apps", "server", "check"):
             # Status's buttons: answered as the command, in a new message.
             self.command(f"/{tag}")
+        elif tag.startswith("traffic:"):
+            # A site's detail adds to the summary, so it comes as a new message.
+            self.command(f"/traffic {tag.removeprefix('traffic:')}")
+        elif tag.startswith("logins:"):
+            self._edit(message_id, lambda: self._logins(replies.logins_range(tag[7:])))
         elif tag.startswith("feed:"):
             self._edit(message_id, lambda: self._feed_tap(tag))
         elif tag.startswith("check:"):

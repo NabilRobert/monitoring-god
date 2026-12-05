@@ -44,6 +44,8 @@ class BotSettings:
     # port (dashboard/server.py).
     state_url: str
     feed_url: str
+    traffic_url: str
+    logins_url: str
     # blackbox_exporter, asked to probe an app now (/check).
     blackbox_url: str
     # Whose messages count: Arthur's Telegram user ID. Empty: the chat ID,
@@ -58,6 +60,8 @@ def load_bot() -> BotSettings:
     return BotSettings(
         state_url=env("FERN_STATE_URL", "http://dashboard:9095/state"),
         feed_url=env("FERN_FEED_URL", "http://dashboard:9095/feed"),
+        traffic_url=env("FERN_TRAFFIC_URL", "http://dashboard:9095/traffic"),
+        logins_url=env("FERN_LOGINS_URL", "http://dashboard:9095/logins"),
         blackbox_url=env("FERN_BLACKBOX_URL", "http://blackbox:9115").rstrip("/"),
         owner_id=env("FERN_OWNER_ID", "").strip(),
         login_every_s=float(env("FERN_LOGIN_EVERY_S", "600")),

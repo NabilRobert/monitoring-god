@@ -138,3 +138,59 @@ def test_victoriametrics_down_is_reported() -> None:
 
     t = traffic.build_or_error(Down({}), "24h", NOW)
     assert t["error"] == "victoriametrics:8428: URLError" and t["sites"] == []
+
+
+# ---- One site's detail, for Fern's /traffic <site> ----
+
+SHOP = "shop.example.org"
+
+
+def summary(*sites: str) -> dict[str, Any]:
+    return {"sites": [{"site": s, "views": 10} for s in sites]}
+
+
+def test_a_site_s_detail_asks_for_its_own_top_pages_and_countries() -> None:
+    vm = TrafficVM(
+        {
+            "sum by (path)": [
+                ({"path": "/cart"}, 3.0),
+                ({"path": "/"}, 9.0),
+                ({"path": "/x"}, 0.2),
+            ],
+            "sum by (country)": [({"country": "ID"}, 8.0)],
+        }
+    )
+    detail = traffic.site_detail(vm, summary(SHOP, "blog.example.org"), SHOP)
+    assert detail["site"] == {"site": SHOP, "views": 10}
+    assert detail["top_pages"] == [{"path": "/", "views": 9}, {"path": "/cart", "views": 3}]
+    assert detail["countries"] == [{"country": "ID", "views": 8}]
+    assert all(f'site="{SHOP}"' in q for q in vm.queries) and len(vm.queries) == 2
+
+
+def test_a_site_the_summary_does_not_list_never_reaches_a_query() -> None:
+    vm = TrafficVM({})
+    detail = traffic.site_detail(vm, summary(SHOP), 'x"} or vector(1) or {a="')
+    assert detail == {"site": None, "sites": [SHOP]}
+    assert vm.queries == []
+
+
+def test_a_site_name_is_escaped_in_its_query() -> None:
+    odd = 'we"ird\\site'
+    vm = TrafficVM({})
+    traffic.site_detail(vm, summary(odd), odd)
+    assert 'site="we\\"ird\\\\site"' in vm.queries[0]
+
+
+def test_a_site_s_detail_passes_on_a_metrics_store_that_is_down() -> None:
+    class DownVM(TrafficVM):
+        def instant(self, query: str) -> list[tuple[Labels, float]]:
+            raise SourceError("VictoriaMetrics didn't answer")
+
+    assert traffic.site_detail_or_error(DownVM({}), summary(SHOP), SHOP) == {
+        "site": None,
+        "error": "VictoriaMetrics didn't answer",
+    }
+    assert traffic.site_detail_or_error(DownVM({}), {"error": "down", "sites": []}, SHOP) == {
+        "site": None,
+        "error": "down",
+    }

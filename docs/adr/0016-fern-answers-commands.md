@@ -3,8 +3,9 @@
 Part of the [architecture decisions](README.md).
 
 **Decision:** Arthur can type commands to Fern in the alerts' Telegram
-chat (`/status`, `/alerts`, `/check`, `/login`, `/help`; and since step 2
-`/apps`, `/server`, `/containers`, `/feed`, `/ping`), and tap the buttons
+chat (`/status`, `/alerts`, `/check`, `/login`, `/help`; since step 2
+`/apps`, `/server`, `/containers`, `/feed`, `/ping`; since step 3
+`/traffic`, `/logins`), and tap the buttons
 under her answers. A small `fern` container, from the gate's image, asks
 Telegram for new messages (long polling) and answers. The commands and
 their order are in [plan.md](../../plan.md).
@@ -27,6 +28,13 @@ their order are in [plan.md](../../plan.md).
   (`dashboard/web/src/model/`, `gate/replies.py`).
 - **`/feed`:** the dashboard's copy of the messages Fern sent, last 30
   days, on the same port (`/feed`, `?before=<id>` for **5 more**).
+- **`/logins`:** the same copy, only the `SSHLogin`, `SudoCommand` and
+  `SudoAuthFailure` messages, last 24 h or 7 days (`/logins?range=`).
+  Each event once, by its `event_id`.
+- **`/traffic`:** the dashboard's 24 h traffic counts ([ADR-015](0015-traffic-and-heartbeat.md)),
+  the same the page shows (`/traffic`). One site's top pages and
+  countries come from two fixed queries (`/traffic?site=`); only a site
+  the 24 h counts list reaches a query, and its name is escaped.
 - **`/check`:** blackbox, asked directly with the same `http_2xx` module
   the scrapes use, for the app's URL as the dashboard reports it. Fern
   never probes a URL typed in the chat: only the names the dashboard knows.
@@ -65,7 +73,7 @@ their order are in [plan.md](../../plan.md).
   apps, and send a new login (which signs everyone out, and is pinned in
   the same chat the thief already has). It could not do anything the
   morning message doesn't already allow.
-- **The state and the feed without the gate's cookie,** on port 9095: reachable by
+- **The state, feed, logins and traffic without the gate's cookie,** on port 9095: reachable by
   this stack's containers and by the front Caddy, which shares
   `monitor_front` with the dashboard. That Caddy already sees every page
   a signed-in visitor opens, so this exposes nothing new to it; no Caddy

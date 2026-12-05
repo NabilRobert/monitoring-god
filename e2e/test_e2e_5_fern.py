@@ -9,7 +9,18 @@ from typing import Any
 
 import pytest
 
-from e2e.stack import CHAT_ID, OUT, append, compose, line, messages, text_of, wait_for
+from e2e.stack import (
+    CHAT_ID,
+    DEMO_SITE,
+    OUT,
+    append,
+    caddy_request,
+    compose,
+    line,
+    messages,
+    text_of,
+    wait_for,
+)
 
 pytestmark = pytest.mark.e2e
 
@@ -80,7 +91,8 @@ def test_fern_puts_her_commands_in_the_chat_menu(stack: object) -> None:
     body = calls("setMyCommands")[0]["body"]
     assert body["scope"] == {"type": "chat", "chat_id": str(CHAT_ID)}
     assert [c["command"] for c in body["commands"]] == [
-        "status", "ping", "alerts", "feed", "apps", "check", "server", "containers", "login", "help"
+        "status", "ping", "alerts", "feed", "apps", "check", "server", "containers", "traffic",
+        "logins", "login", "help"
     ]  # fmt: skip
 
 
@@ -141,6 +153,37 @@ def test_feed_shows_a_message_fern_just_sent(stack: object) -> None:
         if any("The last" in t and "user feedtest" in t for t in texts):
             return
     raise AssertionError(f"/feed never listed the login: {texts[-3:]}")
+
+
+def until_reply(command: str, text: str, timeout: float = 150) -> str:
+    """Sends the command every 10 s until a reply contains the text: for
+    answers that wait on a scrape or the dashboard's cache."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        say(command)
+        time.sleep(10)
+        for row in calls("sendMessage"):
+            if text in str(row["body"].get("text", "")):
+                return str(row["body"]["text"])
+    raise AssertionError(f"no reply to {command} containing {text!r}")
+
+
+def test_traffic_counts_the_front_caddy_s_log(stack: object) -> None:
+    browser = "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0"
+    with (OUT / "caddy" / "logs" / "access.log").open("a") as f:
+        for ip in ("203.0.113.21", "203.0.113.22"):
+            f.write(caddy_request("/fern-page", browser, ip) + "\n")
+    summary = until_reply("/traffic", f"{DEMO_SITE} · ")
+    assert "Visitors, last 24 h" in summary and "Top countries: 🇮🇩 ID" in summary
+    detail = until_reply("/traffic demo", f"<b>{DEMO_SITE}</b> · last 24 h")
+    assert "Page views" in detail and "/fern-page" in detail
+
+
+def test_logins_lists_an_ssh_login_fern_just_sent(stack: object) -> None:
+    append(line("Accepted publickey for loginstest from 203.0.113.9 port 51001 ssh2"))
+    wait_for("SSH login: loginstest (publickey) from 203.0.113.9")
+    text = until_reply("/logins", "· SSH login: loginstest", timeout=60)
+    assert text.startswith("<b>Logins and sudo, last 24 h</b>")
 
 
 def test_a_stranger_and_an_old_message_get_no_answer(stack: object) -> None:
