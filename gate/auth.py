@@ -83,7 +83,14 @@ class TelegramDelivery:
             f"⏳ Until {until}. Earlier logins and sessions no longer work.",
             FERN,
         ]
-        return self._tg.send("\n".join(lines))
+        message_id = self._tg.send("\n".join(lines))
+        # Pinned, so today's login is one tap away; retract() deletes it,
+        # and its pin, when the next one comes.
+        try:
+            self._tg.pin(message_id)
+        except TelegramError as e:
+            log.warning("could not pin the login message: %s", e)
+        return message_id
 
     def retract(self, message_id: int) -> None:
         self._tg.delete(message_id)

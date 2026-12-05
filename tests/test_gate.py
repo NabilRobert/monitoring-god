@@ -163,9 +163,14 @@ class SentMessages(Telegram):
         super().__init__("http://telegram.invalid", tmp_path)
         self.sent: list[str] = []
 
+        self.pinned: list[int] = []
+
     def send(self, html: str, *, silent: bool = True) -> int:
         self.sent.append(html)
         return len(self.sent)
+
+    def pin(self, message_id: int) -> None:
+        self.pinned.append(message_id)
 
 
 def test_the_login_message_links_to_the_page_and_is_signed(tmp_path: Path) -> None:
@@ -184,6 +189,22 @@ def test_the_login_message_says_until_when_in_wib(
     wib = replace(settings(tmp_path), tz=config.load().tz)
     TelegramDelivery(tg, wib).send_login("user", "pass", T0)
     assert "Until Dec 4 10:00 WIB" in tg.sent[0]
+
+
+def test_each_login_message_is_pinned_and_only_the_login(tmp_path: Path) -> None:
+    tg = SentMessages(tmp_path)
+    delivery = TelegramDelivery(tg, settings(tmp_path))
+    assert delivery.send_login("user", "pass", T0) == 1
+    delivery.signed_in("203.0.113.7", "site")
+    assert tg.pinned == [1]
+
+
+def test_a_login_that_cannot_be_pinned_still_counts(tmp_path: Path) -> None:
+    class NoPins(SentMessages):
+        def pin(self, message_id: int) -> None:
+            raise TelegramError("pinChatMessage was refused")
+
+    assert TelegramDelivery(NoPins(tmp_path), settings(tmp_path)).send_login("u", "p", T0) == 1
 
 
 def test_the_sign_in_note_says_how_to_lock_others_out(tmp_path: Path) -> None:
