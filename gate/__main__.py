@@ -41,7 +41,7 @@ def main(argv: list[str]) -> int:
         bot.Bot(
             telegram,
             auth,
-            bot.live_sources(b.state_url, b.blackbox_url),
+            bot.live_sources(b.state_url, b.feed_url, b.blackbox_url),
             bot.BotConfig(
                 tz=settings.tz,
                 owner_id=b.owner_id,

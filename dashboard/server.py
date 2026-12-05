@@ -240,9 +240,15 @@ class HookHandler(Handler):
     shares monitor_front and already sees every signed-in page (ADR-016)."""
 
     def do_GET(self) -> None:
-        if urllib.parse.urlsplit(self.path).path != "/state":
-            return self._send(404, b"not found\n")
-        self._send(200, self.app.state_json(), "application/json")
+        url = urllib.parse.urlsplit(self.path)
+        if url.path == "/state":
+            return self._send(200, self.app.state_json(), "application/json")
+        if url.path == "/feed":
+            # The last 30 days, newest first; `before` pages back (/feed in Telegram).
+            before = urllib.parse.parse_qs(url.query).get("before", [""])[0]
+            body = self.app.feed_json({"range": "30d", "before": before})
+            return self._send(200, body, "application/json")
+        self._send(404, b"not found\n")
 
     def do_POST(self) -> None:
         if urllib.parse.urlsplit(self.path).path != "/alertmanager":

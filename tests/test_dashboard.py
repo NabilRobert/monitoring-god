@@ -547,6 +547,26 @@ def test_fern_reads_the_state_on_the_webhook_port_without_a_cookie(
         assert call(hook, "GET", path).status == 404
 
 
+def test_fern_reads_the_feed_on_the_webhook_port_and_pages_back(
+    servers: tuple[int, int, App],
+) -> None:
+    _, hook, _ = servers
+    for app in ("one", "two", "three"):
+        call(hook, "POST", "/alertmanager", json.dumps(webhook(app=app)).encode())
+
+    def get(path: str) -> dict[str, Any]:
+        conn = http.client.HTTPConnection("127.0.0.1", hook, timeout=5)
+        conn.request("GET", path)
+        resp = conn.getresponse()
+        assert resp.status == 200
+        return json.loads(resp.read())
+
+    newest = get("/feed")["items"]
+    assert [m["commonLabels"]["app"] for m in newest] == ["three", "two", "one"]
+    older = get(f"/feed?before={newest[0]['id']}")["items"]
+    assert [m["commonLabels"]["app"] for m in older] == ["two", "one"]
+
+
 def test_the_webhook_is_not_on_the_page_port(servers: tuple[int, int, App]) -> None:
     ui, _, _ = servers
     assert (

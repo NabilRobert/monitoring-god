@@ -3,10 +3,11 @@
 Part of the [architecture decisions](README.md).
 
 **Decision:** Arthur can type commands to Fern in the alerts' Telegram
-chat (`/status`, `/alerts`, `/check`, `/login`, `/help`), and tap the
-buttons under her answers. A small `fern` container, from the gate's
-image, asks Telegram for new messages (long polling) and answers. The
-commands and their order are in [plan.md](../../plan.md); this is step 1.
+chat (`/status`, `/alerts`, `/check`, `/login`, `/help`; and since step 2
+`/apps`, `/server`, `/containers`, `/feed`, `/ping`), and tap the buttons
+under her answers. A small `fern` container, from the gate's image, asks
+Telegram for new messages (long polling) and answers. The commands and
+their order are in [plan.md](../../plan.md).
 
 ## How Fern hears the chat
 
@@ -19,10 +20,13 @@ commands and their order are in [plan.md](../../plan.md); this is step 1.
 
 ## Where the answers come from
 
-- **`/status`, `/alerts`, `/check list`:** the dashboard's state, read on
-  its unpublished port (`http://dashboard:9095/state`), so the chat and the
-  page never disagree. The headline is worked out as the page works it out
-  (`dashboard/web/src/model/status.ts`, `gate/replies.py`).
+- **`/status`, `/alerts`, `/apps`, `/server`, `/containers`, `/ping`,
+  `/check list`:** the dashboard's state, read on its unpublished port
+  (`http://dashboard:9095/state`), so the chat and the page never
+  disagree. The headline, thresholds and wording follow the page's
+  (`dashboard/web/src/model/`, `gate/replies.py`).
+- **`/feed`:** the dashboard's copy of the messages Fern sent, last 30
+  days, on the same port (`/feed`, `?before=<id>` for **5 more**).
 - **`/check`:** blackbox, asked directly with the same `http_2xx` module
   the scrapes use, for the app's URL as the dashboard reports it. Fern
   never probes a URL typed in the chat: only the names the dashboard knows.
@@ -61,12 +65,14 @@ commands and their order are in [plan.md](../../plan.md); this is step 1.
   apps, and send a new login (which signs everyone out, and is pinned in
   the same chat the thief already has). It could not do anything the
   morning message doesn't already allow.
-- **The state without the gate's cookie,** on port 9095: reachable by
+- **The state and the feed without the gate's cookie,** on port 9095: reachable by
   this stack's containers and by the front Caddy, which shares
   `monitor_front` with the dashboard. That Caddy already sees every page
   a signed-in visitor opens, so this exposes nothing new to it; no Caddy
   block routes to the port, so nothing outside reaches it. `fern` itself
   joins only the stack's own network.
+- **Long answers** are cut at a line before Telegram's 4096-character
+  limit, with "… and more on the dashboard".
 - **Healthcheck:** `python -m gate alive` checks that the loop polled in
   the last 150 s. Unhealthy means Fern can't hear the chat; the dashboard
   flags the container. Alerts still go through Alertmanager, unaffected.

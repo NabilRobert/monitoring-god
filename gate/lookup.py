@@ -24,6 +24,19 @@ class Probe:
 
 
 def state(url: str) -> dict[str, Any]:
+    return _dashboard(url)
+
+
+def feed(url: str, before: int = 0) -> list[dict[str, Any]]:
+    """The dashboard's copy of Fern's messages, newest first: up to 50, those
+    before message `before` when given."""
+    body = _dashboard(f"{url}?before={before}" if before else url)
+    items = body.get("items")
+    rows = cast(list[Any], items) if isinstance(items, list) else []
+    return [cast(dict[str, Any], r) for r in rows if isinstance(r, dict)]
+
+
+def _dashboard(url: str) -> dict[str, Any]:
     try:
         with urllib.request.urlopen(url, timeout=10) as resp:
             body: Any = json.load(resp)

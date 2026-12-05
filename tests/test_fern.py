@@ -116,11 +116,21 @@ class World:
     down: set[str] = field(default_factory=set[str])
     probed: list[str] = field(default_factory=list[str])
     broken: str = ""
+    # The dashboard's copy of Fern's messages, newest first.
+    messages: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    feed_asks: list[int] = field(default_factory=list[int])
 
     def read_state(self) -> dict[str, Any]:
         if self.broken == "state":
             raise SourceDown("the dashboard didn't answer (URLError)")
         return self.state
+
+    def read_feed(self, before: int) -> list[dict[str, Any]]:
+        if self.broken == "feed":
+            raise SourceDown("the dashboard didn't answer (URLError)")
+        self.feed_asks.append(before)
+        rows = [m for m in self.messages if not before or m["id"] < before]
+        return rows[:50]
 
     def probe(self, name: str, target: str) -> Probe:
         if self.broken == "probe":
@@ -174,7 +184,7 @@ def rig(tmp_path: Path) -> Rig:
     b = Bot(
         tg,
         rotator,
-        Sources(state=world.read_state, probe=world.probe),
+        Sources(state=world.read_state, probe=world.probe, feed=world.read_feed),
         BotConfig(
             tz=WIB,
             owner_id="",
@@ -204,7 +214,7 @@ def test_a_set_owner_id_is_who_counts_in_a_group_chat(rig: Rig, tmp_path: Path) 
     b = Bot(
         rig.tg,
         rig.rotator,
-        Sources(state=rig.world.read_state, probe=rig.world.probe),
+        Sources(state=rig.world.read_state, probe=rig.world.probe, feed=rig.world.read_feed),
         BotConfig(tz=WIB, owner_id="777", login_every_s=600, clock=lambda: NOW),
     )
     Rig(b, rig.tg, rig.rotator, rig.world).say("/help")
@@ -235,15 +245,17 @@ def test_help_lists_each_command_built_and_answers_anything_unknown(rig: Rig) ->
     help_text = rig.tg.texts()[0]
     assert rig.tg.texts() == [help_text] * 3
     for command, _ in replies.COMMANDS:
-        assert f"/{command} — " in help_text
-    assert "/check list" in help_text
-    # Only what's built: step 2's commands aren't offered yet.
+        assert command == "help" or f"/{command} " in help_text, command
+    assert "/check list" in help_text and "<b>Something fired</b>" in help_text
+    # Only what's built: step 3's and 4's commands aren't offered yet.
     assert "/traffic" not in help_text and "/silence" not in help_text
 
 
 def test_the_command_menu_is_set_on_start_and_a_refusal_is_not_fatal(rig: Rig) -> None:
     rig.bot.start()
-    assert [c for c, _ in rig.tg.commands] == ["status", "alerts", "check", "login", "help"]
+    assert [c for c, _ in rig.tg.commands] == [
+        "status", "ping", "alerts", "feed", "apps", "check", "server", "containers", "login", "help"
+    ]  # fmt: skip
     assert all(len(d) <= 256 for _, d in rig.tg.commands)
 
     class Refusing(FakeTelegram):
@@ -253,7 +265,7 @@ def test_the_command_menu_is_set_on_start_and_a_refusal_is_not_fatal(rig: Rig) -
     Bot(
         Refusing(Path()),
         rig.rotator,
-        Sources(state=rig.world.read_state, probe=rig.world.probe),
+        Sources(state=rig.world.read_state, probe=rig.world.probe, feed=rig.world.read_feed),
         BotConfig(tz=WIB, owner_id="", login_every_s=0),
     ).start()
 
@@ -270,7 +282,10 @@ def test_status_all_normal(rig: Rig) -> None:
         "Memory 60% · Disk 50% · Load 0.42 (2 CPUs)",
         "Paging 0 · To look at 0 · Muted 0",
     ]
-    assert buttons == [[("Alerts", "alerts"), ("Check apps", "check")]]
+    assert buttons == [
+        [("Alerts", "alerts"), ("Apps", "apps"), ("Server", "server")],
+        [("Check apps", "check")],
+    ]
 
 
 def test_status_counts_as_the_page_does(rig: Rig) -> None:
@@ -431,9 +446,13 @@ def test_an_app_name_too_long_for_a_button_is_left_off_but_still_typed() -> None
 
 
 def test_status_buttons_answer_as_the_commands(rig: Rig) -> None:
-    rig.tap("alerts")
-    rig.tap("check")
-    assert rig.tg.texts() == ["Nothing is firing. All quiet~", "Which app should I check?"]
+    for tag in ("alerts", "apps", "server", "check"):
+        rig.tap(tag)
+    texts = rig.tg.texts()
+    assert texts[0] == "Nothing is firing. All quiet~"
+    assert texts[1].startswith("<b>Apps</b>") and texts[2].startswith("<b>Server</b>")
+    assert texts[3] == "Which app should I check?"
+    assert rig.tg.edits == []
 
 
 # ---- /login ----
@@ -482,6 +501,222 @@ def test_an_unknown_button_is_acknowledged_and_ignored(rig: Rig) -> None:
     assert rig.tg.taps == ["tap-silence:3"] and rig.tg.edits == [] and rig.tg.sent == []
 
 
+# ---- /ping ----
+
+
+def test_ping_lists_each_part_and_how_old_the_host_metrics_are(rig: Rig) -> None:
+    rig.world.state = state(
+        pipeline=[
+            {"name": "Alertmanager", "ok": True, "detail": "delivers alerts to Telegram"},
+            {"name": "Heartbeat", "ok": False, "detail": "tells the outside check Fern is alive"},
+        ],
+        host={"metrics_age_s": 12},
+    )
+    rig.say("/ping")
+    assert rig.tg.texts()[0].splitlines() == [
+        "<b>Monitoring</b> · 1 of 2 parts well",
+        "✅ Alertmanager · delivers alerts to Telegram",
+        "❌ Heartbeat · tells the outside check Fern is alive",
+        "Host metrics: 12 s ago",
+    ]
+
+
+def test_ping_when_all_is_well_and_no_metrics_yet(rig: Rig) -> None:
+    rig.world.state = state(host={})
+    rig.say("/ping")
+    lines = rig.tg.texts()[0].splitlines()
+    assert lines[0] == "<b>Monitoring</b> · All 1 parts well ~"
+    assert lines[-1] == "Host metrics: never"
+
+
+# ---- /apps ----
+
+
+def test_apps_puts_the_down_ones_first_with_their_facts(rig: Rig) -> None:
+    rig.world.state = state(
+        apps=[
+            {**app("shop"), "latency_s": 0.123, "uptime_24h": 0.9999, "cert_days": 45.7,
+             "commits_behind": 0},
+            {**app("blog", up=False), "status_code": 503, "uptime_24h": 0.971, "cert_days": 2,
+             "commits_behind": 3},
+            {**app("wiki"), "latency_s": 1.5, "version_unknown": "no version endpoint"},
+            {**app("docs", up=False), "status_code": None},
+        ]
+    )  # fmt: skip
+    rig.say("/apps")
+    assert rig.tg.texts()[0].splitlines() == [
+        "<b>Apps</b> · 2 of 4 up",
+        "❌ <b>blog</b> · down · 503 · 24 h 97.10% ⚠️ · cert 2 d ⚠️ · 3 commits behind main",
+        "❌ <b>docs</b> · down · no answer",
+        "✅ <b>shop</b> · 123 ms · 24 h 99.99% · cert 45 d · on main",
+        "✅ <b>wiki</b> · 1.5 s · version unknown",
+    ]
+
+
+def test_apps_with_none_probed(rig: Rig) -> None:
+    rig.world.state = state(apps=[])
+    rig.say("/apps")
+    assert rig.tg.texts() == ["No apps are probed yet: add them to deploy/targets/apps.yml."]
+
+
+# ---- /server ----
+
+GIB = 1024**3
+
+
+def test_server_reads_as_the_page_s_rings(rig: Rig) -> None:
+    rig.world.state = state(
+        host={
+            "memory_total": 8 * GIB, "memory_available": 2 * GIB,
+            "disk_total": 100 * GIB, "disk_used_ratio": 0.96,
+            "load1": 2.5, "load5": 1.25,
+            "swap_total": 2 * GIB, "swap_used": 512 * 1024**2,
+            "oom_kills_24h": 1,
+        },
+        server={"cpus": 2, "uptime_s": 3 * 86400 + 4 * 3600, "reboot_required": True},
+        failed_units=["backup.service"],
+    )  # fmt: skip
+    rig.say("/server")
+    assert rig.tg.texts()[0].splitlines() == [
+        "<b>Server</b> · test-host",
+        "Memory 75% · 6.0 GiB of 8.0 GiB",
+        "Disk 96% · very high · 96.0 GiB of 100 GiB",
+        "Load 2.50 · 1.25 per CPU · high (2 CPUs) · 5 min 1.25",
+        "Swap 25% · 512 MiB of 2.0 GiB",
+        "Up 3 d 4 h · reboot needed ⚠️",
+        "Out-of-memory kills in 24 h: 1",
+        "Failed services: backup.service",
+    ]
+
+
+def test_server_without_swap_or_figures(rig: Rig) -> None:
+    rig.world.state = state(
+        host={"load1": 0.1}, server={"uptime_s": 125 * 60, "reboot_required": False}
+    )
+    rig.say("/server")
+    assert rig.tg.texts()[0].splitlines() == [
+        "<b>Server</b> · test-host",
+        "Load 0.10",
+        "Swap: none set up",
+        "Up 2 h 5 min · no reboot needed",
+    ]
+
+
+# ---- /containers ----
+
+
+def container(name: str, state_: str = "running", **more: Any) -> dict[str, Any]:
+    return {"id": name, "name": name, "state": state_, "attention": False, **more}
+
+
+def test_containers_lists_only_those_that_need_a_look(rig: Rig) -> None:
+    rig.world.state = state(
+        containers=[
+            container("caddy"),
+            container("vector", health="unhealthy", attention=True, restarts=1),
+            container("worker", "exited", exit_code=1, restarts=3, attention=True),
+            container("restarter", "restarting", attention=True),
+            container("migrate", "exited", exit_code=0),
+        ]
+    )
+    rig.say("/containers")
+    assert rig.tg.texts()[0].splitlines() == [
+        "<b>Containers</b> · 3 of 5 need a look",
+        "❌ vector · unhealthy · 1 restart",
+        "❌ worker · exited (exit code 1) · 3 restarts",
+        "❌ restarter · restarting",
+    ]
+
+
+def test_containers_when_all_is_well_or_unknown(rig: Rig) -> None:
+    rig.world.state = state(containers=[container("caddy"), container("migrate", "exited")])
+    rig.say("/containers")
+    rig.world.state = state(containers=[])
+    rig.say("/containers")
+    assert rig.tg.texts() == [
+        "Nothing needs a look: 1 of 2 containers running ~",
+        "I don't have the container list yet: the host collector hasn't reported (/ping).",
+    ]
+
+
+# ---- /feed ----
+
+
+def message(
+    i: int, status: str = "firing", severity: str = "page", **labels: str
+) -> dict[str, Any]:
+    return {
+        "id": i,
+        "received_at": NOW - (100 - i) * 60,
+        "status": status,
+        "commonLabels": {"alertname": "AppDown", "severity": severity, **labels},
+        "alerts": [{"labels": {"alertname": "AppDown"}}],
+    }
+
+
+def test_feed_shows_the_last_five_with_a_button_for_more(rig: Rig) -> None:
+    rig.world.messages = [message(i, app="shop") for i in range(12, 0, -1)]
+    rig.say("/feed")
+    text, buttons = rig.tg.sent[0]
+    lines = text.splitlines()
+    assert lines[0] == "<b>The last 5 messages I sent</b>"
+    assert lines[1] == "🔴 Dec 5 08:32 · <b>App Down</b> · shop"
+    assert len(lines) == 6
+    assert buttons == [[("5 more", "feed:5:8")]]
+    rig.tap("feed:5:8", message_id=1)
+    _, older, more = rig.tg.edits[0]
+    assert older.splitlines()[0] == "<b>The 5 messages before those</b>"
+    assert "08:27" in older.splitlines()[1]
+    assert more == [[("5 more", "feed:5:3")]]
+    rig.tap("feed:5:3", message_id=1)
+    _, last, none = rig.tg.edits[1]
+    assert len(last.splitlines()) == 3 and none == []
+    assert rig.world.feed_asks == [0, 8, 3]
+
+
+def test_feed_kinds_and_counts(rig: Rig) -> None:
+    rig.world.messages = [
+        message(3, status="resolved", app="shop"),
+        {**message(2, severity="ticket", user="ana"), "alerts": [{}, {}]},
+        {**message(1), "commonLabels": {}, "alerts": [{"labels": {"alertname": "SudoCommand"}}]},
+    ]
+    rig.say("/feed 10")
+    text, buttons = rig.tg.sent[0]
+    assert text.splitlines()[1:] == [
+        "✅ Dec 5 08:23 · <b>App Down</b> resolved · shop",
+        "🟡 Dec 5 08:22 · <b>App Down</b> · user ana · 2 alerts",
+        "🟡 Dec 5 08:21 · <b>Sudo Command</b>",
+    ]
+    assert buttons == []
+
+
+def test_feed_count_defaults_and_caps() -> None:
+    assert replies.feed_count("") == 5
+    assert replies.feed_count("lots") == 5
+    assert replies.feed_count("0") == 5
+    assert replies.feed_count("3") == 3
+    assert replies.feed_count("500") == 20
+
+
+def test_feed_empty_and_a_dashboard_that_does_not_answer(rig: Rig) -> None:
+    rig.say("/feed")
+    rig.tap("feed:x:y")
+    rig.world.broken = "feed"
+    rig.say("/feed")
+    assert rig.tg.texts()[0] == "No messages in the last 30 days."
+    assert rig.tg.edits[0][1] == "Nothing older: that's the last 30 days."
+    assert rig.tg.texts()[1].startswith("I can't tell right now: the dashboard didn't answer")
+
+
+def test_a_long_answer_is_cut_at_a_line_within_telegram_s_limit(rig: Rig) -> None:
+    rig.world.state = state(firing=[alert(f"Alert{i}", app="x" * 40) for i in range(60)])
+    rig.say("/alerts")
+    text = rig.tg.texts()[0]
+    assert len(text) <= 4096
+    assert text.endswith("\n… and more on the dashboard")
+    assert text.count("<blockquote>") == text.count("</blockquote>")
+
+
 # ---- The loop ----
 
 
@@ -516,7 +751,7 @@ def test_telegram_down_is_reported_to_the_loop_and_a_failed_reply_is_not(rig: Ri
     b = Bot(
         tg,
         rig.rotator,
-        Sources(state=rig.world.read_state, probe=rig.world.probe),
+        Sources(state=rig.world.read_state, probe=rig.world.probe, feed=rig.world.read_feed),
         BotConfig(tz=WIB, owner_id="", login_every_s=0, clock=lambda: NOW),
     )
     assert b.poll_once(0)
@@ -562,7 +797,7 @@ def test_the_loop_backs_off_while_telegram_is_down_and_resets_after(rig: Rig) ->
     b = Bot(
         rig.tg,
         rig.rotator,
-        Sources(state=rig.world.read_state, probe=rig.world.probe),
+        Sources(state=rig.world.read_state, probe=rig.world.probe, feed=rig.world.read_feed),
         BotConfig(tz=WIB, owner_id="", login_every_s=0, clock=lambda: NOW, sleep=sleep),
     )
     with pytest.raises(Stop):
