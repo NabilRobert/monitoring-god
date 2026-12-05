@@ -163,8 +163,7 @@ services:
     build: ../gate
     image: systems-monitoring-gate:local
     volumes:
-      # The chat ID, and the bot token: Fern's own (fern_bot_token) if it's
-      # there, else Alertmanager's shared one.
+      # The chat ID, and the bot token Alertmanager uses too.
       - ./secrets:/secrets:ro
       - gate-data:/data
     environment:

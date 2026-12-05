@@ -18,7 +18,7 @@ from gate import bot, config, replies, silences
 from gate.bot import MAX_AGE_S, Bot, BotConfig, Sources, parse_command
 from gate.lookup import Probe, SourceDown, parse_probe
 from gate.silences import Request
-from gate.telegram import Buttons, Telegram, TelegramError, keyboard, token_file
+from gate.telegram import Buttons, Telegram, TelegramError, keyboard
 
 WIB = timezone(timedelta(hours=7), "WIB")
 CHAT = 424242
@@ -1322,18 +1322,14 @@ def test_odd_values_are_escaped_too() -> None:
     assert replies.when("<b>soon</b>", WIB) == "&lt;b&gt;soon&lt;/b&gt;"
 
 
-# ---- Fern's own bot ----
+# ---- In the gate ----
 
 
-def test_fern_uses_her_own_bot_when_its_token_is_there(
+def test_fern_speaks_through_the_shared_bot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "telegram_bot_token").write_text("111:shared\n")
     (tmp_path / "telegram_chat_id").write_text(f"{CHAT}\n")
-    assert token_file(tmp_path) == "telegram_bot_token"
-    (tmp_path / "fern_bot_token").write_text("222:fern\n")
-    assert token_file(tmp_path) == "fern_bot_token"
-
     urls: list[str] = []
 
     def urlopen(req: urllib.request.Request, timeout: float) -> io.BytesIO:
@@ -1341,12 +1337,8 @@ def test_fern_uses_her_own_bot_when_its_token_is_there(
         return io.BytesIO(b'{"ok": true, "result": {"message_id": 1}}')
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    Telegram("https://api.telegram.invalid", tmp_path, token_file(tmp_path)).send("hi")
     Telegram("https://api.telegram.invalid", tmp_path).send("hi")
-    assert urls == [
-        "https://api.telegram.invalid/bot222:fern/sendMessage",
-        "https://api.telegram.invalid/bot111:shared/sendMessage",
-    ]
+    assert urls == ["https://api.telegram.invalid/bot111:shared/sendMessage"]
 
 
 def test_the_listener_runs_in_the_gate_unless_told_not_to(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1354,25 +1346,3 @@ def test_the_listener_runs_in_the_gate_unless_told_not_to(monkeypatch: pytest.Mo
     assert config.load_bot().listen
     monkeypatch.setenv("FERN_LISTEN", "false")
     assert not config.load_bot().listen
-
-
-def test_clearing_the_menu_touches_this_chat_only(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / "telegram_bot_token").write_text("111:shared\n")
-    (tmp_path / "telegram_chat_id").write_text(f"{CHAT}\n")
-    calls: list[tuple[str, Any]] = []
-
-    def urlopen(req: urllib.request.Request, timeout: float) -> io.BytesIO:
-        data = req.data if isinstance(req.data, bytes) else b"{}"
-        calls.append((req.full_url, json.loads(data)))
-        return io.BytesIO(b'{"ok": true, "result": true}')
-
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    Telegram("https://api.telegram.invalid", tmp_path).clear_commands()
-    assert calls == [
-        (
-            "https://api.telegram.invalid/bot111:shared/deleteMyCommands",
-            {"scope": {"type": "chat", "chat_id": str(CHAT)}},
-        )
-    ]

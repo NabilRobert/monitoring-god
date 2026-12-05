@@ -234,16 +234,7 @@ change.
 1. Only if the chat is a group, not your private chat with the bot: add
    your own Telegram user ID to `deploy/.env` as `FERN_OWNER_ID=<id>`.
    In a private chat the chat ID is your user ID, and nothing is needed.
-2. **Her own bot** (recommended: Juku can't take her messages, and her
-   token isn't the one Alertmanager and Juku hold). Skip it to keep her
-   on the shared bot.
-   1. In Telegram, message **@BotFather**: `/newbot`, name it `Fern`, pick
-      a username ending in `bot`. Copy the token it gives you.
-   2. Open the new bot's chat and press **Start**: a bot can't write to
-      you before you do.
-   3. Put the token in the secrets *(yours to type)*:
-      `sudo sh -c 'printf "%s\n" "<token>" > secrets/fern_bot_token && chown 65534:65534 secrets/fern_bot_token && chmod 400 secrets/fern_bot_token'`
-3. Rebuild the gate and the dashboard (it serves its state, messages and
+2. Rebuild the gate and the dashboard (it serves its state, messages and
    traffic counts to Fern on the internal port). If the old `fern`
    container from step 1 still runs, remove it first: two listeners on one
    bot take each other's messages.
@@ -251,9 +242,9 @@ change.
    docker rm -f systems-monitoring-fern-1 2>/dev/null
    docker compose up -d --build gate dashboard
    docker compose ps gate                      # "healthy" within a minute
-   docker compose logs gate | grep fern        # "Fern listens through her own bot" (or the shared one)
+   docker compose logs gate | grep fern        # "Fern listens through the shared bot"
    ```
-4. In Fern's chat (her own bot's, or the alerts' if she has none), type
+3. In the alerts' chat, type
    `/`: the fifteen commands appear in the menu. Send `/status`: an
    answer within a few seconds, with **Alerts**, **Apps**, **Server** and
    **Check apps** buttons. Tap **Check apps**, then an app: the message
@@ -261,10 +252,7 @@ change.
    `/silence SudoCommand 5m test`, tap **Silence**, then `/silences` and
    **Unsilence 1**: the silence comes and goes, as `amtool silence query`
    also shows.
-5. With her own bot, the next login (`/login`, or 07:00) is pinned in her
-   chat. The last one pinned in the alerts' chat can't be deleted by her
-   bot: unpin it there by hand.
-6. Memory, after an hour: `docker stats --no-stream | grep gate`, under
+4. Memory, after an hour: `docker stats --no-stream | grep gate`, under
    its 32 MB with Fern in it. Note it in [ADR-011](adr/0011-memory-budget.md).
 
 ## Day to day
@@ -283,8 +271,6 @@ change.
     Fern doesn't delete a webhook herself.
   - "Fern's listener stopped; starting again in a minute", with a
     traceback: a bug. The gate carries on; the traceback says where.
-  - Talking to the wrong chat: with her own bot, commands go to her chat,
-    not the alerts'.
   - "could not read new messages: getUpdates failed": Telegram is
     unreachable; Fern retries, backing off to a minute.
   - "skipped a message N s old": it took more than two minutes to arrive;
