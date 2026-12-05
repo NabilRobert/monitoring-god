@@ -58,7 +58,7 @@ onMounted(() => list.value?.addEventListener("scroll", () => (follow = atBottom(
     <p v-else-if="loaded && !items.length" class="empty">
       Nothing yet. The copy starts with the gate: send Fern /status in Telegram and it shows here.
     </p>
-    <div v-show="items.length" ref="list" class="flex max-h-[70vh] min-h-48 flex-col gap-2.5 overflow-y-auto pr-1">
+    <div v-show="items.length" ref="list" class="flex h-[calc(100dvh-20rem)] min-h-72 flex-col gap-2.5 overflow-y-auto pr-1 sm:h-[calc(100dvh-17rem)] lg:h-[calc(100dvh-13rem)]">
       <button
         v-if="older !== null"
         class="cursor-pointer self-center rounded-[10px] bg-surface-2 px-3 py-1.5 text-13 font-semibold text-link"

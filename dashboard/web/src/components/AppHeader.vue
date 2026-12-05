@@ -5,7 +5,8 @@ import { useTheme } from "../composables/useTheme";
 import { alertCounts } from "../model/status";
 import type { Overall, State } from "../types";
 
-const props = defineProps<{ state: State | null; updated: string; loading: boolean }>();
+// `title`: the page on screen (composables/usePage.ts).
+const props = defineProps<{ state: State | null; updated: string; loading: boolean; title: string }>();
 defineEmits<{ refresh: [] }>();
 
 const { theme, cycle } = useTheme();
@@ -37,7 +38,7 @@ const word = "max-[459px]:sr-only";
     class="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-2.5 border-b border-edge bg-chrome/88 px-3.5 pt-[calc(10px+env(safe-area-inset-top))] pb-2.5 backdrop-blur-[14px] min-[860px]:flex-nowrap min-[860px]:px-6 min-[860px]:py-3.5"
   >
     <div class="mr-auto flex min-w-0 items-center gap-2.5">
-      <h1 class="text-18 min-[860px]:text-21">Overview</h1>
+      <h1 class="text-18 min-[860px]:text-21">{{ title }}</h1>
       <span v-if="state" class="inline-flex items-center gap-1.75 rounded-full bg-surface-2 px-2.5 py-1 text-13 font-[550] whitespace-nowrap text-ink-2">
         <span class="size-2 rounded-full" :class="DOT[state.overall]" aria-hidden="true" />{{ state.host_label }}
       </span>

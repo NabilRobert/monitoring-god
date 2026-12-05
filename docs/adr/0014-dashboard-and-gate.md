@@ -32,6 +32,13 @@ Tailwind theme variables (`web/src/styles/tokens.css`). What the page
 works out from the API's data (headlines, counts, chart geometry) lives in
 plain TypeScript under `web/src/model/`, so components only lay it out.
 
+*Changed 2026-12-05:* each part has a page of its own (**Now**, **Apps**,
+**Traffic**, **Server**, **Chat**, **Feed**), picked by the address's hash
+(`#apps`), so a link, a bookmark and the back button land on the same
+page (`web/src/composables/usePage.ts`). One long page had become too much
+to scan. No router library: a hash and a list of six pages. A page's own
+data (traffic, the chat, the feed) is fetched only while it's open.
+
 ## What this changes
 
 - **NF2 (loopback only)** no longer holds for the dashboard: it's published
