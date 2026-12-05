@@ -3,7 +3,8 @@
 Fern only talks today: alerts come from Alertmanager, the daily login from
 the gate. This plan lets Arthur type commands to her in the same chat, like
 a terminal: `/status`, `/check shop`, `/login`. Each command answers one
-question Arthur has about the server, in one short message.
+question Arthur has about the server, in one short message, often with
+buttons for the next step, so most things take a tap instead of typing.
 
 ## The commands, by what Arthur wants to know
 
@@ -21,14 +22,14 @@ question Arthur has about the server, in one short message.
 | Command | Answers with | Reads from | |
 |---|---|---|---|
 | `/alerts` | Each alert firing now: its name, since when, the app or user, and its runbook link | Alertmanager | Read |
-| `/feed [n]` | The last `n` messages Fern sent (default 5), with their times, to catch up after a quiet hour | the dashboard's copy of the feed | Read |
+| `/feed [n]` | The last `n` messages Fern sent (default 5), with their times, to catch up after a quiet hour. A **5 more** button pages back | the dashboard's copy of the feed | Read |
 
 ### "Are my apps up?"
 
 | Command | Answers with | Reads from | |
 |---|---|---|---|
 | `/apps` | Each app: up or down, response time, uptime over 24 h, certificate days left, commits behind `main` | the dashboard's state | Read |
-| `/check` | Probes every app now instead of waiting up to 30 s: up or down, HTTP code and response time. For right after a deploy | blackbox, asked directly | Read |
+| `/check` | Buttons: one per app, and **All**. A tap probes now instead of waiting up to 30 s: up or down, HTTP code and response time. For right after a deploy | blackbox, asked directly | Read |
 | `/check <app>` | The same for one app: `/check shop`. An unknown name gets the list below | blackbox, asked directly | Read |
 | `/check list` | The names `/check` knows, one per line (the `app` labels in `targets/apps.yml`) | the probe targets | Read |
 
@@ -43,7 +44,7 @@ question Arthur has about the server, in one short message.
 
 | Command | Answers with | Reads from | |
 |---|---|---|---|
-| `/traffic` | Page views per site in the last 24 h, and the three countries most visitors came from. The rest (errors, speed, bots, other ranges) stays on the dashboard | the dashboard's traffic counts | Read |
+| `/traffic` | Page views per site in the last 24 h, and the three countries most visitors came from, with a button per site for its detail. The rest (errors, speed, bots, other ranges) stays on the dashboard | the dashboard's traffic counts | Read |
 | `/traffic <site>` | One site in the last 24 h: page views, visitors, server errors, the slowest 5%, its top 3 pages and countries. `/traffic shop` works as well as `/traffic shop.example.org`: the first part of the name is enough. An unknown name gets the list below | the dashboard's traffic counts | Read |
 | `/traffic list` | The sites with traffic counted, one per line | the dashboard's traffic counts | Read |
 
@@ -51,21 +52,50 @@ question Arthur has about the server, in one short message.
 
 | Command | Answers with | Reads from | |
 |---|---|---|---|
-| `/logins [24h\|7d]` | The SSH logins and sudo alerts Fern sent in that range: who, from where, when | the dashboard's copy of the feed | Read |
+| `/logins [24h\|7d]` | The SSH logins and sudo alerts Fern sent in that range: who, from where, when. Buttons switch between **24 h** and **7 days** | the dashboard's copy of the feed | Read |
 
 ### "Let me in" and "Be quiet"
 
 | Command | Does | | |
 |---|---|---|---|
-| `/login` | Sends a new dashboard login (username, password, link) and pins it, as the morning one does. Signs everyone out. At most once every 10 minutes | the gate | **Acts** |
+| `/login` | Asks first (**New login** / **Cancel**), since it signs everyone out. Then sends a new dashboard login (username, password, link) and pins it, as the morning one does. At most once every 10 minutes | the gate | **Acts** |
 | `/silence <alert> <time> [why]` | Silences one alert for maintenance, at most 24 h: `/silence SudoCommand 1h upgrades` | Alertmanager | **Acts** |
-| `/silences` | Lists the silences and when they end | Alertmanager | Read |
+| `/silences` | Lists the silences and when they end, each with an **Unsilence** button | Alertmanager | Read |
 | `/unsilence <id>` | Ends a silence early | Alertmanager | **Acts** |
 | `/help` | Every command, what it does, and an example (below). Anything Fern doesn't understand gets this too | | Read |
 
 The commands also go in Telegram's `/` menu, each with its one-line
 description, so nothing has to be remembered. Replies are short, calm and
 silent, in Fern's voice.
+
+### Buttons
+
+Telegram's `/` menu suggests command names but nothing after them: it
+offers `/check`, never `shop`. So where a command takes a choice, Fern
+answers with buttons under her message (Telegram's inline keyboard), and
+a tap does the rest. Typing the full command (`/check shop`) still works.
+
+| After | Buttons | A tap |
+|---|---|---|
+| `/status` | **Alerts**, **Apps**, **Server** | Answers as that command would |
+| `/check` | One per app, and **All** | Probes it now |
+| a `/check` result | **Again** | Probes the same again, in place: for watching an app come back after a deploy |
+| `/traffic` | One per site | That site's detail, as `/traffic <site>` |
+| `/feed` | **5 more** | The 5 messages before these |
+| `/logins` | **24 h**, **7 days** | The same list for that range |
+| `/silences` | **Unsilence** beside each | Ends that silence |
+| `/login` | **New login**, **Cancel** | Rotates, or does nothing |
+
+- **In place:** a tap edits Fern's message rather than adding a new one,
+  where the answer replaces the question (**Again**, **5 more**, **24 h**),
+  so the chat doesn't fill up with repeats.
+- **Same rules as typing:** a tap counts only from Arthur, is checked
+  again when it arrives (an app removed since gets "not probed any more"),
+  and the **New login** button stops working 2 minutes after it was sent.
+- **How:** each button carries a short tag (`check:shop`, at most 64
+  bytes). The tap arrives through the same polling as messages, Fern
+  acknowledges it so the button stops spinning, then answers. Nothing
+  new to run or open.
 
 ### What `/help` says
 
@@ -82,8 +112,8 @@ Something fired
 
 Apps
 /apps — each app: up or down, response time, uptime, certificate, version
-/check — probe every app right now, e.g. after a deploy
-/check shop — probe just one app
+/check — pick an app to probe right now (or all), e.g. after a deploy
+/check shop — probe one app without picking
 /check list — the app names I can check
 
 Server
@@ -91,7 +121,7 @@ Server
 /containers — only the containers that need a look
 
 Visitors
-/traffic — page views per site today, and the top countries
+/traffic — page views per site today, and the top countries; tap a site for more
 /traffic shop — one site today: views, visitors, errors, speed, top pages
 /traffic list — the site names I count
 
@@ -99,11 +129,11 @@ On the server
 /logins 7d — SSH logins and sudo alerts in the last 7 days (24h if you leave it out)
 
 Access
-/login — a new dashboard login, pinned. Signs everyone out
+/login — a new dashboard login, pinned. Asks first: it signs everyone out
 
 Quiet
 /silence SudoCommand 1h upgrades — mute one alert for a while (24h at most)
-/silences — what's muted, and until when
+/silences — what's muted, and until when; tap to unmute
 /unsilence 3 — unmute silence 3 early
 ```
 
@@ -151,7 +181,7 @@ page), so the chat and the page never disagree.
   come last and are optional.
 - **Tested twice,** as every alert is: unit tests for each command, and
   an end-to-end test through the Telegram stand-in in `e2e/`, which learns
-  to serve incoming messages.
+  to serve incoming messages and button taps, and records the edits.
 
 ## To decide
 
