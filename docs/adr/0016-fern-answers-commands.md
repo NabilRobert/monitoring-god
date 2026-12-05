@@ -8,12 +8,13 @@ chat (`/status`, `/alerts`, `/check`, `/login`, `/help`; since step 2
 `/traffic`, `/logins`; since step 4 `/silence`, `/silences`,
 `/unsilence`), and tap the buttons under her answers. A thread in the
 gate asks Telegram for new messages (long polling) and answers, through
-Fern's own bot once she has one. The commands and their order are in
+the same bot the alerts come from. The commands and their order are in
 [plan.md](../../plan.md).
 
 *Changed 2026-12-05:* step 1 ran Fern in her own `fern` container. Arthur
-chose a thread in the gate instead, for no extra memory, and her own bot,
-so Juku can never take her messages. Both below.
+chose a thread in the gate instead, for no extra memory. Her own bot was
+built the same day and taken out again: Arthur kept the shared one. Both
+below.
 
 ## How Fern hears the chat
 
@@ -83,25 +84,12 @@ so Juku can never take her messages. Both below.
   it again a minute later. The gate's own threads (the web server, the
   morning rotation) don't wait on her.
 
-## Her own bot
+## One bot, shared
 
-When `secrets/fern_bot_token` exists as the gate starts, the gate speaks
-through that bot: Fern's answers, the morning login and the sign-in
-notes. Alertmanager keeps the shared bot for alerts. Without the file,
-everything stays on the shared bot, as before.
-
-- **Two chats.** In Telegram each bot is its own chat: alerts arrive in
-  the shared bot's, while commands, answers and the pinned login live in
-  Fern's. The chat ID stays the same in a private chat (it's Arthur's
-  user ID), but Arthur has to press **Start** in Fern's chat first: a bot
-  can't write to someone who hasn't.
-- **No more sharing.** Juku can read the shared bot's messages without
-  taking Fern's, and her token is no longer the one Alertmanager and Juku
-  hold, so a leak of either doesn't reach the other.
-- **The switch:** at start, Fern takes her menu out of the shared bot's
-  chat (`deleteMyCommands` for that chat only). The last login pinned
-  there can't be deleted by her bot: unpin it by hand. The token is read
-  once, at start: a restart picks up a new one.
+| Option | Verdict |
+|---|---|
+| **The shared bot** (Alertmanager's, [ADR-002](0002-telegram-not-whatsapp.md)) | **Chosen** (2026-12-05). Alerts, answers and the pinned login in one chat; nothing to set up |
+| Her own bot (`secrets/fern_bot_token`) | Built and removed the same day. It would keep Juku from ever taking her messages, and keep a leak of one token from reaching the other, at the cost of a second chat. The way to go if anything else ever needs to read the shared bot's messages |
 
 ## Consequences
 
@@ -111,7 +99,7 @@ everything stays on the shared bot, as before.
 - **One poller per bot.** Telegram serves a bot's messages to one
   `getUpdates` caller, and not at all while a webhook is set. On the
   shared bot ([ADR-002](0002-telegram-not-whatsapp.md)), Juku reading
-  its messages would take Fern's: her own bot ends that. Fern never
+  its messages would take Fern's: then she needs her own bot. Fern never
   deletes a webhook: she logs "getUpdates was refused" and retries,
   backing off to a minute. Running the old `fern` container next to the
   gate would be two pollers: it's removed on deploy.
@@ -161,6 +149,8 @@ Read through as she moved into the gate:
   update and the listener itself are now guarded (above).
 - **Accepted:** the unauthenticated reads on port 9095 (above); the
   silence power a stolen phone gets (above); the gate mounts the whole
-  `secrets/` folder, read-only, not only the files it reads (pre-existing:
-  mounting single files would make Docker create a folder for a missing
-  optional one, such as `fern_bot_token`).
+  `secrets/` folder, read-only, not only the files it reads
+  (pre-existing, as the other services mount it).
+- **Later the same day:** her own bot was taken out (above), with its
+  menu-clearing call; she reads only `telegram_bot_token` and
+  `telegram_chat_id`.

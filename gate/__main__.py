@@ -14,7 +14,7 @@ from gate import bot, config
 from gate.auth import Auth, Delivery, LogDelivery, TelegramDelivery
 from gate.server import serve
 from gate.store import Store
-from gate.telegram import FERN_TOKEN, SHARED_TOKEN, Telegram, TelegramError, token_file
+from gate.telegram import Telegram
 
 # Written by the listener after each poll; /tmp is a tmpfs in deploy/compose.yaml.
 ALIVE_FILE = Path("/tmp/fern-alive")
@@ -29,8 +29,7 @@ def main(argv: list[str]) -> int:
     )
     settings = config.load()
     store = Store(settings.db_path)
-    token = token_file(settings.secrets_dir)
-    telegram = Telegram(settings.telegram_api_url, settings.secrets_dir, token)
+    telegram = Telegram(settings.telegram_api_url, settings.secrets_dir)
     delivery: Delivery = (
         TelegramDelivery(telegram, settings) if settings.deliver == "telegram" else LogDelivery()
     )
@@ -50,10 +49,7 @@ def main(argv: list[str]) -> int:
 
     if command == "serve":
         if b.listen:
-            whose = "her own bot" if token == FERN_TOKEN else "the shared bot"
-            logging.getLogger("fern").info("Fern listens through %s", whose)
-            if token == FERN_TOKEN:
-                _clear_shared_menu(settings.telegram_api_url, settings.secrets_dir)
+            logging.getLogger("fern").info("Fern listens through the shared bot")
             threading.Thread(target=bot.supervise, args=(listener(None),), daemon=True).start()
         serve(auth, settings)
         return 0
@@ -62,15 +58,6 @@ def main(argv: list[str]) -> int:
         return 0
     print(__doc__, file=sys.stderr)
     return 2
-
-
-def _clear_shared_menu(api_url: str, secrets_dir: Path) -> None:
-    """With her own bot, Fern answers only there: the shared bot's chat
-    shouldn't keep offering her commands. Only this chat's menu goes."""
-    try:
-        Telegram(api_url, secrets_dir, SHARED_TOKEN).clear_commands()
-    except (TelegramError, OSError) as e:
-        logging.getLogger("fern").warning("could not clear the shared bot's menu: %s", e)
 
 
 if __name__ == "__main__":

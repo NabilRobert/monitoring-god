@@ -189,7 +189,7 @@ page), so the chat and the page never disagree.
    in the gate, decided 2026-12-05.*
 3. **Juku shares this bot** (ADR-002). If Juku ever reads messages from
    it, the two would steal each other's messages, and Fern needs her own
-   bot. *Her own bot, decided 2026-12-05: `secrets/fern_bot_token`
-   (docs/runbook-dashboard.md, step 10).*
+   bot. *The shared bot, decided 2026-12-05 (her own was built, then
+   taken out): Juku must not read its messages.*
 4. **Silences from the phone:** yes, or leave them to `amtool` on the
    server? *Yes, decided 2026-12-05: built with the rules above.*
