@@ -119,3 +119,47 @@ def build_or_error(vm: VictoriaMetrics, range_name: str, now: float) -> dict[str
         return build(vm, range_name, now)
     except SourceError as e:
         return {"range": range_name, "sites": [], "top_pages": [], "countries": [], "error": str(e)}
+
+
+# One site's detail, for Fern's /traffic <site>: the top few of each.
+SITE_TOP = 3
+DAY = "[86400s]"
+
+
+def site_detail(vm: VictoriaMetrics, summary: dict[str, Any], site: str) -> dict[str, Any]:
+    """One site in the last 24 h: its row from the 24 h summary, and its top
+    pages and countries. Only a site the summary lists reaches a query."""
+    rows: list[dict[str, Any]] = summary.get("sites") or []
+    row = next((r for r in rows if r.get("site") == site), None)
+    if row is None:
+        return {"site": None, "sites": [r.get("site") for r in rows]}
+    match = 'site="' + site.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    pages = vm.instant(
+        f"topk({SITE_TOP}, sum by (path) (increase({VIEWS}{{{match},path!=''}}{DAY})))"
+    )
+    countries = vm.instant(
+        f"topk({SITE_TOP}, sum by (country)"
+        f" (increase(fern_http_page_views_by_country_total{{{match}}}{DAY})))"
+    )
+    return {
+        "site": row,
+        "top_pages": [
+            {"path": labels.get("path", ""), "views": round(v)}
+            for labels, v in sorted(pages, key=lambda r: -r[1])
+            if round(v)
+        ],
+        "countries": [
+            {"country": labels.get("country", "??"), "views": round(v)}
+            for labels, v in sorted(countries, key=lambda r: -r[1])
+            if round(v)
+        ],
+    }
+
+
+def site_detail_or_error(vm: VictoriaMetrics, summary: dict[str, Any], site: str) -> dict[str, Any]:
+    if summary.get("error"):
+        return {"site": None, "error": summary["error"]}
+    try:
+        return site_detail(vm, summary, site)
+    except SourceError as e:
+        return {"site": None, "error": str(e)}

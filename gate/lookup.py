@@ -36,6 +36,19 @@ def feed(url: str, before: int = 0) -> list[dict[str, Any]]:
     return [cast(dict[str, Any], r) for r in rows if isinstance(r, dict)]
 
 
+def traffic(url: str, site: str = "") -> dict[str, Any]:
+    """The last 24 h for every site, or one site's detail when given."""
+    return _dashboard(f"{url}?{urllib.parse.urlencode({'site': site})}" if site else url)
+
+
+def logins(url: str, range_name: str) -> list[dict[str, Any]]:
+    """The SSH login and sudo messages Fern sent in the range, newest first."""
+    body = _dashboard(f"{url}?{urllib.parse.urlencode({'range': range_name})}")
+    items = body.get("items")
+    rows = cast(list[Any], items) if isinstance(items, list) else []
+    return [cast(dict[str, Any], r) for r in rows if isinstance(r, dict)]
+
+
 def _dashboard(url: str) -> dict[str, Any]:
     try:
         with urllib.request.urlopen(url, timeout=10) as resp:

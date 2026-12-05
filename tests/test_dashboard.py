@@ -567,6 +567,49 @@ def test_fern_reads_the_feed_on_the_webhook_port_and_pages_back(
     assert [m["commonLabels"]["app"] for m in older] == ["two", "one"]
 
 
+def test_fern_reads_the_logins_on_the_webhook_port(servers: tuple[int, int, App]) -> None:
+    _, hook, _ = servers
+    for alertname in ("SSHLogin", "AppDown", "SudoCommand", "SudoAuthFailure"):
+        call(hook, "POST", "/alertmanager", json.dumps(webhook(alertname=alertname)).encode())
+    call(
+        hook,
+        "POST",
+        "/alertmanager",
+        json.dumps(webhook(alertname="SSHLogin", status="resolved")).encode(),
+    )
+    conn = http.client.HTTPConnection("127.0.0.1", hook, timeout=5)
+    conn.request("GET", "/logins?range=7d")
+    items = json.loads(conn.getresponse().read())["items"]
+    assert [m["commonLabels"]["alertname"] for m in items] == [
+        "SudoAuthFailure",
+        "SudoCommand",
+        "SSHLogin",
+    ]
+
+
+def test_fern_reads_the_traffic_on_the_webhook_port(
+    servers: tuple[int, int, App], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, hook, app = servers
+
+    def summary(range_name: str) -> bytes:
+        return json.dumps({"range": range_name}).encode()
+
+    def detail(site: str) -> bytes:
+        return json.dumps({"asked": site}).encode()
+
+    monkeypatch.setattr(app, "traffic_json", summary)
+    monkeypatch.setattr(app, "site_traffic_json", detail)
+
+    def get(path: str) -> Any:
+        conn = http.client.HTTPConnection("127.0.0.1", hook, timeout=5)
+        conn.request("GET", path)
+        return json.loads(conn.getresponse().read())
+
+    assert get("/traffic") == {"range": "24h"}
+    assert get("/traffic?site=shop.example.org") == {"asked": "shop.example.org"}
+
+
 def test_the_webhook_is_not_on_the_page_port(servers: tuple[int, int, App]) -> None:
     ui, _, _ = servers
     assert (

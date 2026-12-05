@@ -91,6 +91,26 @@ class Store:
             for r in rows
         ]
 
+    def firing(
+        self, *, since: float, alertnames: tuple[str, ...], limit: int = 200
+    ) -> list[dict[str, Any]]:
+        """Firing notifications of these alerts only, newest first: the SSH
+        logins and sudo alerts for Fern's /logins."""
+        if not alertnames:
+            return []
+        marks = ",".join("?" * len(alertnames))
+        sql = (
+            "SELECT id, received_at, payload FROM notifications"
+            f" WHERE received_at >= ? AND status = 'firing' AND alertname IN ({marks})"
+            " ORDER BY id DESC LIMIT ?"
+        )
+        with self._lock:
+            rows = self._db.execute(sql, [since, *alertnames, limit]).fetchall()
+        return [
+            {"id": r["id"], "received_at": r["received_at"], **json.loads(r["payload"])}
+            for r in rows
+        ]
+
     def feed_buckets(
         self, *, since: float, bucket_s: int, kind: str = "", query: str = ""
     ) -> list[dict[str, Any]]:
