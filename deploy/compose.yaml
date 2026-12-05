@@ -184,6 +184,42 @@ services:
       retries: 3
     restart: unless-stopped
 
+  fern:
+    # Fern answers Arthur's commands in the chat (/status, /check, /login...):
+    # the gate's image, polling Telegram, so no port opens (plan.md, ADR-016).
+    # Reads the dashboard's state on its unpublished port and asks blackbox
+    # for a probe; /login rotates the gate's login in the shared database.
+    build: ../gate
+    image: systems-monitoring-gate:local
+    command: ["python", "-m", "gate", "bot"]
+    depends_on: [gate]
+    volumes:
+      - ./secrets:/secrets:ro
+      - gate-data:/data
+    tmpfs:
+      - /tmp:size=1m
+    environment:
+      HOST_LABEL: ${HOST_LABEL:-server}
+      GATE_ROTATE_AT: ${GATE_ROTATE_AT:-07:00}
+      GATE_LINK: ${GATE_LINK:-}
+      # Arthur's Telegram user ID; empty means the chat ID (a private chat).
+      FERN_OWNER_ID: ${FERN_OWNER_ID:-}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: "65534:65534"
+    mem_limit: 32m
+    pids_limit: 32
+    healthcheck:
+      # Touched after each poll of Telegram: stale means Fern can't hear you.
+      test: ["CMD", "python", "-m", "gate", "alive"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+      start_interval: 5s
+    restart: unless-stopped
+
   dashboard:
     # One page for the stack (ADR-014): reads VictoriaMetrics, Alertmanager
     # and the host collector's file, and keeps a copy of each Telegram

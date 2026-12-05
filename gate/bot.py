@@ -1,0 +1,279 @@
+"""Fern answers Arthur's commands in the alerts' chat: `python -m gate bot`,
+the `fern` service (plan.md, ADR-016).
+
+She asks Telegram for new messages and button taps (long polling), so no
+port opens and nothing new is reachable from outside. She acts only on
+Arthur's messages in the configured chat, skips anything older than two
+minutes, and only reads, except /login, which asks first.
+
+Detection only: no command restarts anything, runs a shell, or touches a
+firewall, SSH or an account."""
+
+import logging
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import tzinfo
+from pathlib import Path
+from typing import Any, Protocol, cast
+
+from gate import lookup, replies
+from gate.lookup import Probe, SourceDown
+from gate.telegram import Buttons, Telegram, TelegramError
+
+log = logging.getLogger("fern")
+
+# A message older than this when it arrives is skipped, and a New login
+# button older than this no longer works.
+MAX_AGE_S = 120
+# How long one getUpdates waits for something to arrive.
+WAIT_S = 50
+# After a failed poll: wait, doubling up to the cap.
+BACKOFF_S = 5
+BACKOFF_MAX_S = 60
+# Apps probed at once by "All".
+PROBES_AT_ONCE = 4
+
+
+class Rotator(Protocol):
+    """The gate's Auth: the part /login needs."""
+
+    def tick(self, now: float | None = None, *, force: bool = False) -> bool: ...
+    def last_rotated(self) -> float | None: ...
+
+
+@dataclass(frozen=True)
+class Sources:
+    """Where answers come from; the tests pass their own."""
+
+    state: Callable[[], dict[str, Any]]
+    probe: Callable[[str, str], Probe]
+
+
+def live_sources(state_url: str, blackbox_url: str) -> Sources:
+    return Sources(
+        state=lambda: lookup.state(state_url),
+        probe=lambda app, target: lookup.probe(blackbox_url, app, target),
+    )
+
+
+@dataclass(frozen=True)
+class BotConfig:
+    tz: tzinfo
+    owner_id: str
+    login_every_s: float
+    # Touched after each poll, for the healthcheck (`python -m gate alive`).
+    alive_file: Path | None = None
+    # The tests pass their own.
+    clock: Callable[[], float] = time.time
+    sleep: Callable[[float], None] = time.sleep
+
+
+def _obj(value: Any) -> dict[str, Any]:
+    return cast(dict[str, Any], value) if isinstance(value, dict) else {}
+
+
+def parse_command(text: str) -> tuple[str, str] | None:
+    """The command and what follows it: "/check@FernBot Shop" gives
+    ("check", "Shop"). None for plain text."""
+    if not text.startswith("/"):
+        return None
+    head, _, rest = text.strip().partition(" ")
+    return head[1:].split("@", 1)[0].lower(), rest.strip()
+
+
+class Bot:
+    def __init__(
+        self,
+        telegram: Telegram,
+        rotator: Rotator,
+        sources: Sources,
+        config: BotConfig,
+    ) -> None:
+        self._tg = telegram
+        self._rotator = rotator
+        self._src = sources
+        self._cfg = config
+        self._clock = config.clock
+        self._sleep = config.sleep
+        self._offset = 0
+
+    # ---- The loop ----
+
+    def start(self) -> None:
+        """Puts the commands in this chat's `/` menu. Not fatal: typing works without."""
+        if self._cfg.alive_file:
+            self._cfg.alive_file.touch()
+        try:
+            self._tg.set_commands(replies.COMMANDS)
+        except TelegramError as e:
+            log.warning("could not set the command menu: %s", e)
+
+    def run_forever(self) -> None:
+        self.start()
+        log.info("listening for commands")
+        backoff = BACKOFF_S
+        while True:
+            if self.poll_once(WAIT_S):
+                backoff = BACKOFF_S
+                continue
+            self._sleep(backoff)
+            backoff = min(backoff * 2, BACKOFF_MAX_S)
+
+    def poll_once(self, wait_s: int) -> bool:
+        """Reads and answers what arrived. False when Telegram didn't answer."""
+        try:
+            updates = self._tg.updates(self._offset, wait_s)
+        except TelegramError as e:
+            # A refused getUpdates often means another poller on this bot.
+            log.warning("could not read new messages: %s", e)
+            return False
+        for update in updates:
+            update_id = update.get("update_id")
+            if isinstance(update_id, int):
+                self._offset = max(self._offset, update_id + 1)
+            try:
+                self.handle(update)
+            except TelegramError as e:
+                log.warning("could not answer: %s", e)
+        if self._cfg.alive_file:
+            self._cfg.alive_file.touch()
+        return True
+
+    # ---- Who and when ----
+
+    def _owner(self) -> str:
+        return self._cfg.owner_id or self._tg.chat_id()
+
+    def _from_arthur(self, sender: dict[str, Any], message: dict[str, Any]) -> bool:
+        chat = str(_obj(message.get("chat")).get("id", ""))
+        return chat == self._tg.chat_id() and str(sender.get("id", "")) == self._owner()
+
+    def _age(self, message: dict[str, Any]) -> float:
+        date = message.get("date")
+        return self._clock() - date if isinstance(date, int | float) else float("inf")
+
+    def handle(self, update: dict[str, Any]) -> None:
+        if "message" in update:
+            message = _obj(update["message"])
+            # Anyone else gets no answer, not even an error.
+            if not self._from_arthur(_obj(message.get("from")), message):
+                return
+            if self._age(message) > MAX_AGE_S:
+                log.info("skipped a message %.0f s old", self._age(message))
+                return
+            self.command(str(message.get("text", "")))
+        elif "callback_query" in update:
+            tap = _obj(update["callback_query"])
+            message = _obj(tap.get("message"))
+            if not self._from_arthur(_obj(tap.get("from")), message):
+                return
+            self.tap(str(tap.get("id", "")), str(tap.get("data", "")), message)
+
+    # ---- Commands ----
+
+    def command(self, text: str) -> None:
+        parsed = parse_command(text)
+        name, arg = parsed or ("help", "")
+        if name == "status":
+            self._reply(lambda: replies.status(self._src.state()))
+        elif name == "alerts":
+            self._reply(lambda: (replies.alerts(self._src.state(), self._cfg.tz), []))
+        elif name == "check":
+            self._reply(lambda: self._check(arg))
+        elif name == "login":
+            self._reply(self._login_ask)
+        else:
+            # /help, /start, and anything Fern doesn't understand.
+            self._tg.send(replies.help_text())
+
+    def _reply(self, answer: Callable[[], tuple[str, Buttons]]) -> None:
+        try:
+            text, buttons = answer()
+        except SourceDown as e:
+            text, buttons = replies.trouble(str(e)), []
+        self._tg.send(text, buttons=buttons)
+
+    def _check(self, arg: str) -> tuple[str, Buttons]:
+        targets = replies.app_targets(self._src.state())
+        names = sorted(targets)
+        if not arg:
+            return replies.check_picker(names)
+        if arg.lower() == "list":
+            return replies.check_list(names), []
+        match = next((n for n in names if n.lower() == arg.lower()), None)
+        if match is None:
+            return replies.unknown_app(arg, names), []
+        return self._probe({match: targets[match]}, f"check:{match}")
+
+    def _probe(self, targets: dict[str, str], again: str) -> tuple[str, Buttons]:
+        with ThreadPoolExecutor(PROBES_AT_ONCE) as pool:
+            probes = list(pool.map(self._src.probe, targets, targets.values()))
+        return replies.check_result(probes, again)
+
+    def _login_ask(self) -> tuple[str, Buttons]:
+        too_soon = self._too_soon()
+        return (too_soon, []) if too_soon else (replies.LOGIN_CONFIRM, replies.LOGIN_BUTTONS)
+
+    def _too_soon(self) -> str:
+        last = self._rotator.last_rotated()
+        if last is None:
+            return ""
+        ago = self._clock() - last
+        return replies.login_too_soon(int(ago // 60)) if ago < self._cfg.login_every_s else ""
+
+    # ---- Button taps ----
+
+    def tap(self, tap_id: str, tag: str, message: dict[str, Any]) -> None:
+        # Stop the spinner first: an answer can take a few seconds.
+        self._tg.answer_tap(tap_id)
+        message_id = message.get("message_id")
+        if not isinstance(message_id, int):
+            return
+        if tag == "alerts":
+            self.command("/alerts")
+        elif tag == "check":
+            self.command("/check")
+        elif tag.startswith("check:"):
+            self._edit(message_id, lambda: self._check_tap(tag.removeprefix("check:")))
+        elif tag.startswith("login:"):
+            self._tg.edit(message_id, self._login_tap(tag == "login:yes", message))
+        else:
+            log.info("ignored an unknown button")
+
+    def _edit(self, message_id: int, answer: Callable[[], tuple[str, Buttons]]) -> None:
+        """Answers in place, so Again doesn't fill the chat with repeats."""
+        try:
+            text, buttons = answer()
+        except SourceDown as e:
+            text, buttons = replies.trouble(str(e)), []
+        self._tg.edit(message_id, text, buttons)
+
+    def _check_tap(self, app: str) -> tuple[str, Buttons]:
+        targets = replies.app_targets(self._src.state())
+        if app == "*":
+            if not targets:
+                return replies.check_list([]), []
+            return self._probe(dict(sorted(targets.items())), "check:*")
+        if app not in targets:
+            return replies.not_probed(app), []
+        return self._probe({app: targets[app]}, f"check:{app}")
+
+    def _login_tap(self, yes: bool, message: dict[str, Any]) -> str:
+        if not yes:
+            return replies.LOGIN_CANCELLED
+        if self._age(message) > MAX_AGE_S:
+            return replies.LOGIN_EXPIRED
+        if too_soon := self._too_soon():
+            return too_soon
+        return replies.LOGIN_DONE if self._rotator.tick(force=True) else replies.LOGIN_FAILED
+
+
+def alive(path: Path, now: float | None = None, max_age_s: float = 3 * WAIT_S) -> bool:
+    """For the healthcheck: did the loop poll recently?"""
+    now = time.time() if now is None else now
+    try:
+        return now - path.stat().st_mtime < max_age_s
+    except OSError:
+        return False

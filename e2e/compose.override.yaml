@@ -9,7 +9,9 @@
 # - the version check reads that app, which also plays GitHub;
 # - the gate writes its daily login to its log instead of sending it, so
 #   the Telegram stand-in records alerts only, and the dashboard has no
-#   host collector's report.
+#   host collector's report;
+# - Fern's listener polls the stand-in, which serves the messages and
+#   button taps the test writes, and /login may rotate at any time.
 # Paths are relative to deploy/, the first compose file's directory.
 name: systems-monitoring-e2e
 
@@ -89,6 +91,20 @@ services:
       - gate-data:/data
     environment:
       GATE_DELIVER: log
+
+  fern:
+    volumes: !override
+      - ../e2e/out/secrets:/secrets:ro
+      - gate-data:/data
+    environment:
+      GATE_DELIVER: log
+      TELEGRAM_API_URL: http://telegram-stub:8080
+      FERN_LOGIN_EVERY_S: "0"
+    depends_on:
+      gate:
+        condition: service_started
+      telegram-stub:
+        condition: service_healthy
 
   dashboard:
     volumes: !override

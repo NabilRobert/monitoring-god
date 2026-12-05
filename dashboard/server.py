@@ -234,6 +234,16 @@ class UIHandler(Handler):
 
 
 class HookHandler(Handler):
+    """The unpublished port: Alertmanager posts here, and Fern (gate/bot.py)
+    reads the state here, without the gate's cookie. No Caddy block routes
+    to it: only this stack's containers reach it, and the front Caddy, which
+    shares monitor_front and already sees every signed-in page (ADR-016)."""
+
+    def do_GET(self) -> None:
+        if urllib.parse.urlsplit(self.path).path != "/state":
+            return self._send(404, b"not found\n")
+        self._send(200, self.app.state_json(), "application/json")
+
     def do_POST(self) -> None:
         if urllib.parse.urlsplit(self.path).path != "/alertmanager":
             return self._send(404, b"not found\n")

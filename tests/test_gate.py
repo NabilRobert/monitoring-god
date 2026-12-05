@@ -25,7 +25,7 @@ from gate.auth import (
 from gate.config import Settings
 from gate.server import GateHandler, safe_return_path
 from gate.store import Store
-from gate.telegram import Telegram, TelegramError
+from gate.telegram import Buttons, Telegram, TelegramError
 
 WIB = timezone(timedelta(hours=7))
 # 2026-12-04 10:00 WIB: three hours after the 07:00 rotation.
@@ -165,7 +165,7 @@ class SentMessages(Telegram):
 
         self.pinned: list[int] = []
 
-    def send(self, html: str, *, silent: bool = True) -> int:
+    def send(self, html: str, *, silent: bool = True, buttons: Buttons | None = None) -> int:
         self.sent.append(html)
         return len(self.sent)
 

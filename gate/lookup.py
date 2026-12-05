@@ -1,0 +1,63 @@
+"""Where Fern's answers come from (gate/bot.py): the dashboard's state, so a
+reply and the page never disagree, and blackbox, to probe an app now."""
+
+import json
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from typing import Any, cast
+
+# The probe the scrape config uses for every app (deploy/victoriametrics/scrape.yml).
+MODULE = "http_2xx"
+
+
+class SourceDown(RuntimeError):
+    """A source didn't answer; the message says which, never a secret."""
+
+
+@dataclass(frozen=True)
+class Probe:
+    app: str
+    up: bool
+    code: int | None
+    seconds: float | None
+
+
+def state(url: str) -> dict[str, Any]:
+    try:
+        with urllib.request.urlopen(url, timeout=10) as resp:
+            body: Any = json.load(resp)
+    except Exception as e:  # noqa: BLE001
+        raise SourceDown(f"the dashboard didn't answer ({type(e).__name__})") from None
+    if not isinstance(body, dict):
+        raise SourceDown("the dashboard gave an odd answer")
+    return cast(dict[str, Any], body)
+
+
+def parse_probe(app: str, text: str) -> Probe:
+    """blackbox answers in the Prometheus text format: one `name value` a line."""
+    values: dict[str, float] = {}
+    for line in text.splitlines():
+        if line.startswith("#") or " " not in line:
+            continue
+        name, _, value = line.rpartition(" ")
+        try:
+            values[name] = float(value)
+        except ValueError:
+            continue
+    code = values.get("probe_http_status_code")
+    return Probe(
+        app=app,
+        up=values.get("probe_success") == 1,
+        code=int(code) if code else None,
+        seconds=values.get("probe_duration_seconds"),
+    )
+
+
+def probe(blackbox_url: str, app: str, target: str) -> Probe:
+    query = urllib.parse.urlencode({"module": MODULE, "target": target})
+    try:
+        with urllib.request.urlopen(f"{blackbox_url}/probe?{query}", timeout=15) as resp:
+            return parse_probe(app, resp.read().decode())
+    except Exception as e:  # noqa: BLE001
+        raise SourceDown(f"the prober didn't answer ({type(e).__name__})") from None

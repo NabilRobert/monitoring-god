@@ -1,0 +1,142 @@
+"""End to end: Fern answers Arthur's commands (gate/bot.py). The test writes
+messages and button taps for the Telegram stand-in to serve; the `fern`
+container polls it, reads the dashboard's state over the internal port,
+asks blackbox to probe the stand-in app, and rotates the gate's login."""
+
+import json
+import time
+from typing import Any
+
+import pytest
+
+from e2e.stack import CHAT_ID, OUT, compose, messages, text_of, wait_for
+
+pytestmark = pytest.mark.e2e
+
+STRANGER = 999
+
+
+def inbox(update: dict[str, Any]) -> None:
+    with (OUT / "messages" / "inbox.jsonl").open("a") as f:
+        f.write(json.dumps(update) + "\n")
+
+
+def say(text: str, *, sender: int = CHAT_ID, age: float = 0) -> None:
+    inbox(
+        {
+            "message": {
+                "message_id": int(time.time()),
+                "from": {"id": sender},
+                "chat": {"id": sender, "type": "private"},
+                "date": int(time.time() - age),
+                "text": text,
+            }
+        }
+    )
+
+
+def tap(tag: str, message_id: int) -> None:
+    inbox(
+        {
+            "callback_query": {
+                "id": f"tap-{tag}-{message_id}",
+                "from": {"id": CHAT_ID},
+                "data": tag,
+                "message": {
+                    "message_id": message_id,
+                    "chat": {"id": CHAT_ID, "type": "private"},
+                    "date": int(time.time()),
+                },
+            }
+        }
+    )
+
+
+def calls(method: str) -> list[dict[str, Any]]:
+    path = OUT / "messages" / "calls.jsonl"
+    rows = [json.loads(r) for r in path.read_text().splitlines()] if path.exists() else []
+    return [r for r in rows if r["method"] == method]
+
+
+def wait_for_call(method: str, text: str, timeout: float = 60) -> dict[str, Any]:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        for row in calls(method):
+            if text in str(row["body"].get("text", "")):
+                return row
+        time.sleep(1)
+    raise AssertionError(f"no {method} containing {text!r}: {calls(method)[-3:]}")
+
+
+def sent_id(text: str) -> int:
+    """The message_id the stand-in gave Fern's message containing `text`."""
+    return int(wait_for_call("sendMessage", text)["result"]["message_id"])
+
+
+def test_fern_puts_her_commands_in_the_chat_menu(stack: object) -> None:
+    deadline = time.time() + 60
+    while not calls("setMyCommands") and time.time() < deadline:
+        time.sleep(1)
+    body = calls("setMyCommands")[0]["body"]
+    assert body["scope"] == {"type": "chat", "chat_id": str(CHAT_ID)}
+    assert [c["command"] for c in body["commands"]] == [
+        "status",
+        "alerts",
+        "check",
+        "login",
+        "help",
+    ]
+
+
+def test_help_and_status_answer_with_the_dashboard_s_state(stack: object) -> None:
+    say("/help")
+    help_msg = wait_for_call("sendMessage", "Here's what I can do")["body"]
+    assert str(help_msg["chat_id"]) == str(CHAT_ID)
+    assert help_msg["disable_notification"] is True
+    say("/status")
+    status = wait_for_call("sendMessage", "Apps: ")["body"]
+    assert "e2e-host" in status["text"]
+    assert status["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "alerts"
+
+
+def test_check_probes_the_app_now_and_again_edits_in_place(stack: object) -> None:
+    # The dashboard knows the app once blackbox has been scraped.
+    deadline = time.time() + 120
+    while time.time() < deadline:
+        say("/check list")
+        time.sleep(5)
+        if any("demo-app" in text_of(m) for m in messages() if "I can check" in text_of(m)):
+            break
+    say("/check demo-app")
+    result = wait_for("✅ demo-app · up · 200")
+    assert "Checked just now" in text_of(result)
+    message_id = sent_id("✅ demo-app · up · 200")
+    tap("check:demo-app", message_id)
+    edit = wait_for_call("editMessageText", "demo-app · up")
+    assert edit["body"]["message_id"] == message_id
+    assert calls("answerCallbackQuery"), "the tap was never acknowledged"
+
+
+def test_a_stranger_and_an_old_message_get_no_answer(stack: object) -> None:
+    before = len(messages())
+    say("/status", sender=STRANGER)
+    say("/alerts", age=600)
+    # A message that does count, sent after: once it's answered, the two
+    # before it have been read and skipped.
+    say("/help")
+    deadline = time.time() + 60
+    while len(messages()) == before and time.time() < deadline:
+        time.sleep(1)
+    new = messages()[before:]
+    assert [text_of(m).splitlines()[0] for m in new] == ["Here's what I can do ~"]
+
+
+def test_login_asks_first_then_rotates_the_gate_s_login(stack: object) -> None:
+    say("/login")
+    message_id = sent_id("signs everyone out, you too")
+    tap("login:yes", message_id)
+    done = wait_for_call("editMessageText", "Done. The new login is pinned")
+    assert done["body"]["message_id"] == message_id
+    # The gate writes logins to its log here (GATE_DELIVER: log), so the
+    # new one shows in Fern's log, never as a recorded Telegram message.
+    assert "gate login: username" in compose("logs", "--no-color", "fern")
