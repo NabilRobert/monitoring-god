@@ -1,6 +1,6 @@
 // One probed app's facts, from /api/state's apps.
 import { percent, type Level, type PillTone } from "../format";
-import type { AppProbe } from "../types";
+import type { AppProbe, TrafficSite } from "../types";
 
 /** "shop.example.org/path" from the probed URL, or the URL as given. */
 export function appHost(instance: string): string {
@@ -10,6 +10,26 @@ export function appHost(instance: string): string {
   } catch {
     return instance;
   }
+}
+
+/** The host a probe asks, lower case: "framed.example.org". */
+function probedHost(instance: string): string {
+  try {
+    return new URL(instance).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+/** The website the front Caddy serves for this app: the one named as the
+ * host its probe asks. An app probed on an internal address has none. */
+export const siteFor = (app: AppProbe, sites: TrafficSite[]): TrafficSite | undefined =>
+  sites.find((s) => s.site.toLowerCase() === probedHost(app.instance));
+
+/** The websites no probed app stands for: traffic, but no uptime check. */
+export function otherSites(apps: AppProbe[], sites: TrafficSite[]): TrafficSite[] {
+  const probed = new Set(apps.map((a) => probedHost(a.instance)));
+  return sites.filter((s) => !probed.has(s.site.toLowerCase()));
 }
 
 export interface Budget {

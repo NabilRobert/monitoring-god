@@ -7,6 +7,10 @@ Part of the [architecture decisions](README.md).
 - **Traffic:** the front Caddy writes a JSON access log, Vector counts it
   per site, and the dashboard shows page views, visitors, errors, speed,
   bots, top pages and countries for 24 hours, 7 days or 30 days.
+  *Since 2026-12-05* the **Apps** page shows the sites too: each probed
+  app with its website's last 24 h (matched by the host its probe asks),
+  then a **Websites** card for the sites no probe covers. The Traffic
+  page keeps the map, the countries and the top pages.
 - **Heartbeat:** an alert that always fires, `FernHeartbeat`, goes from
   Alertmanager to healthchecks.io every minute. When the beats stop,
   healthchecks.io messages Arthur. It is the only alarm that works when
