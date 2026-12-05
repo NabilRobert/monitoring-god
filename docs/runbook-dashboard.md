@@ -162,7 +162,8 @@ is a host port (`172.18.0.1:8092`), that works as is.
 3. Today's username and password from Telegram: the dashboard. A silent
    "🔓 Gate sign-in" note arrives.
 4. **Monitoring**: every line green, "Host collector" included.
-5. **Alerts feed**: step 4's test message is there.
+5. **Alerts feed**: step 4's test message is there, and in **Chat with
+   Fern** too, between your conversation with her.
 6. Memory, after an hour: `docker stats --no-stream | grep -E 'gate|dashboard'`.
    Note the numbers in [ADR-011](adr/0011-memory-budget.md).
 
@@ -255,6 +256,22 @@ change.
 4. Memory, after an hour: `docker stats --no-stream | grep gate`, under
    its 32 MB with Fern in it. Note it in [ADR-011](adr/0011-memory-budget.md).
 
+## 11. The chat on the dashboard (ADR-017)
+
+The gate copies the conversation to the dashboard as it happens: your
+commands and taps, Fern's answers, her own events, and failed sign-ins.
+The alerts already there are merged in ([ADR-017](adr/0017-chat-stream.md)).
+
+1. Rebuild both: `docker compose up -d --build gate dashboard`.
+2. Send Fern `/status` in Telegram. On the dashboard, **Chat with Fern**
+   (the speech-bubble icon) shows "Fern is listening for commands", then
+   your `/status` and her answer within about 5 seconds.
+3. Tap **Check apps** in Telegram: "Tapped Check apps" and the probe's
+   result appear. Tap **Again**: the same message changes and says
+   "edited".
+4. The copy starts at this deploy: Telegram gives a bot no history, so
+   nothing from before shows.
+
 ## Day to day
 
 - **A new login now** (and everyone signed out):
@@ -278,6 +295,12 @@ change.
   - Nothing at all in the log for your message: it came from another user
     or chat than the one configured (`FERN_OWNER_ID`, `telegram_chat_id`).
   - Alerts and the morning login don't depend on Fern: they carry on.
+- **The chat on the dashboard stops updating:** `docker compose logs gate |
+  grep transcript`. "could not reach the dashboard's chat log" means the
+  dashboard is down or restarting: the gate keeps up to 500 lines and
+  posts them when it's back, and a note says if any were lost. Telegram
+  itself is unaffected. To turn the copy off: `GATE_CHAT_LOG_URL=` in
+  `deploy/.env`, then `docker compose up -d gate`.
 - **"Host collector" red:** the cron line isn't running: see
   `deploy/state/collect.log`.
 - **Taking it offline:** restore the Caddyfile backup and rebuild

@@ -124,6 +124,8 @@ below.
   the gate's healthcheck: a Telegram outage shouldn't mark the login
   unhealthy. "Fern doesn't answer" is read in the gate's log (the
   dashboard runbook). Alerts still go through Alertmanager, unaffected.
+- **The dashboard shows the conversation** as it happens, her events
+  and failed sign-ins included ([ADR-017](0017-chat-stream.md)).
 - **Tests:** unit tests for each command and tap (`tests/test_fern.py`),
   and an end-to-end test through the Telegram stand-in, which serves
   messages and taps the test writes and records every call

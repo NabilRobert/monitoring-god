@@ -8,12 +8,19 @@ Every message goes to the one configured chat: nothing here can write to
 anyone else.
 
 One bot for all of it, shared with Alertmanager (ADR-016): only one
-caller may read its messages, so nothing else may poll it."""
+caller may read its messages, so nothing else may poll it.
+
+What it sends, edits and deletes is also copied to the dashboard's chat
+(gate/transcript.py, ADR-017); `shown` replaces what the copy says, so the
+login's password never leaves the chat."""
 
 import json
 import urllib.request
 from pathlib import Path
 from typing import Any, cast
+
+from gate import transcript
+from gate.transcript import NoTranscript, Transcript
 
 # The shared bot's token, Alertmanager's too.
 TOKEN_FILE = "telegram_bot_token"
@@ -26,6 +33,10 @@ class TelegramError(RuntimeError):
     pass
 
 
+def labels(buttons: Buttons | None) -> list[list[str]]:
+    return [[label for label, _ in row] for row in buttons or []]
+
+
 def keyboard(buttons: Buttons) -> dict[str, Any]:
     return {
         "inline_keyboard": [
@@ -35,9 +46,10 @@ def keyboard(buttons: Buttons) -> dict[str, Any]:
 
 
 class Telegram:
-    def __init__(self, api_url: str, secrets_dir: Path) -> None:
+    def __init__(self, api_url: str, secrets_dir: Path, copy: Transcript | None = None) -> None:
         self._api_url = api_url
         self._secrets_dir = secrets_dir
+        self._copy = copy or NoTranscript()
 
     def chat_id(self) -> str:
         return (self._secrets_dir / "telegram_chat_id").read_text().strip()
@@ -63,7 +75,14 @@ class Telegram:
             raise TelegramError(f"{method} was refused")
         return reply.get("result")
 
-    def send(self, html: str, *, silent: bool = True, buttons: Buttons | None = None) -> int:
+    def send(
+        self,
+        html: str,
+        *,
+        silent: bool = True,
+        buttons: Buttons | None = None,
+        shown: str | None = None,
+    ) -> int:
         body: dict[str, Any] = {
             "text": html,
             "parse_mode": "HTML",
@@ -74,9 +93,13 @@ class Telegram:
             body["reply_markup"] = keyboard(buttons)
         result = self._call("sendMessage", body)
         try:
-            return int(result["message_id"])
+            message_id = int(result["message_id"])
         except TypeError, KeyError, ValueError:
             raise TelegramError("sendMessage gave no message id") from None
+        self._copy.record(
+            transcript.sent(message_id, html if shown is None else shown, labels(buttons))
+        )
+        return message_id
 
     def edit(self, message_id: int, html: str, buttons: Buttons | None = None) -> None:
         """Replaces a message's text and buttons, in place."""
@@ -90,6 +113,7 @@ class Telegram:
                 "reply_markup": keyboard(buttons or []),
             },
         )
+        self._copy.record(transcript.edited(message_id, html, labels(buttons)))
 
     def pin(self, message_id: int) -> None:
         """Pins quietly. Deleting the message later takes its pin with it."""
@@ -97,6 +121,7 @@ class Telegram:
 
     def delete(self, message_id: int) -> None:
         self._call("deleteMessage", {"message_id": message_id})
+        self._copy.record(transcript.deleted(message_id))
 
     def updates(self, offset: int, wait_s: int) -> list[dict[str, Any]]:
         """New messages and button taps, waiting up to `wait_s` for one

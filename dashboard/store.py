@@ -1,5 +1,6 @@
-"""The dashboard's only state, in one SQLite file: the alert feed, a copy of
-every notification Alertmanager sent to Telegram, kept 30 days."""
+"""The dashboard's only state, in one SQLite file, kept 30 days: the alert
+feed, a copy of every notification Alertmanager sent to Telegram; and the
+chat's copy (ADR-017), what the gate saw of Fern's conversation."""
 
 import json
 import sqlite3
@@ -10,6 +11,9 @@ from pathlib import Path
 from typing import Any
 
 FEED_RETENTION_S = 30 * 86400
+# The chat's copy keeps at most this many rows, whatever their age, so a
+# flood (a stranger writing, failed sign-ins) can't fill the disk.
+CHAT_ROWS_MAX = 10_000
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS notifications (
@@ -25,6 +29,22 @@ CREATE TABLE IF NOT EXISTS notifications (
     payload TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS notifications_time ON notifications (received_at);
+
+-- seq grows with every row written or changed, so the page asks only for
+-- what changed since it last looked (an edit, a deletion, a new row).
+CREATE TABLE IF NOT EXISTS chat (
+    id INTEGER PRIMARY KEY,
+    seq INTEGER NOT NULL,
+    at REAL NOT NULL,
+    type TEXT NOT NULL,
+    message_id INTEGER,
+    body TEXT NOT NULL,
+    edited INTEGER NOT NULL DEFAULT 0,
+    deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS chat_time ON chat (at);
+CREATE INDEX IF NOT EXISTS chat_seq ON chat (seq);
+CREATE INDEX IF NOT EXISTS chat_message ON chat (message_id);
 """
 
 
@@ -48,6 +68,7 @@ class Store:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
+        self._seq = int(self._db.execute("SELECT COALESCE(MAX(seq), 0) FROM chat").fetchone()[0])
 
     def add_notification(self, n: Notification, now: float | None = None) -> int:
         now = time.time() if now is None else now
@@ -145,3 +166,94 @@ class Store:
             where.append("search LIKE ? ESCAPE '\\'")
             args.append(f"%{escaped}%")
         return where, args
+
+    # ---- The chat's copy (ADR-017) ----
+
+    def add_chat(self, events: list[dict[str, Any]], now: float | None = None) -> None:
+        """Events as dashboard/chat.py checked them: new rows, and edits and
+        deletions of Fern's messages by their Telegram message id."""
+        now = time.time() if now is None else now
+        with self._lock:
+            self._db.execute("BEGIN")
+            for e in events:
+                self._seq += 1
+                if e["type"] in ("edit", "delete"):
+                    self._change(e, self._seq)
+                    continue
+                body = {k: v for k, v in e.items() if k not in ("type", "at", "message_id")}
+                self._db.execute(
+                    "INSERT INTO chat (seq, at, type, message_id, body) VALUES (?, ?, ?, ?, ?)",
+                    (self._seq, e["at"], e["type"], e.get("message_id"), json.dumps(body)),
+                )
+            self._db.execute("DELETE FROM chat WHERE at < ?", (now - FEED_RETENTION_S,))
+            self._db.execute(
+                "DELETE FROM chat WHERE id <= (SELECT id FROM chat ORDER BY id DESC"
+                " LIMIT 1 OFFSET ?)",
+                (CHAT_ROWS_MAX,),
+            )
+            self._db.execute("COMMIT")
+
+    def _change(self, e: dict[str, Any], seq: int) -> None:
+        """The newest of Fern's messages with that id; one sent before the
+        copy began isn't there, and the change is dropped."""
+        target = (
+            "(SELECT id FROM chat WHERE type = 'fern' AND message_id = ? ORDER BY id DESC LIMIT 1)"
+        )
+        if e["type"] == "delete":
+            self._db.execute(
+                f"UPDATE chat SET deleted = 1, seq = ? WHERE id = {target}", (seq, e["message_id"])
+            )
+            return
+        body = json.dumps({"blocks": e["blocks"], "buttons": e["buttons"]})
+        self._db.execute(
+            f"UPDATE chat SET body = ?, edited = 1, seq = ? WHERE id = {target}",
+            (body, seq, e["message_id"]),
+        )
+
+    @staticmethod
+    def _chat_item(r: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "key": f"c{r['id']}",
+            "at": r["at"],
+            "type": r["type"],
+            "edited": bool(r["edited"]),
+            "deleted": bool(r["deleted"]),
+            **json.loads(r["body"]),
+        }
+
+    @staticmethod
+    def _alert_item(r: sqlite3.Row) -> dict[str, Any]:
+        message = {"id": r["id"], "received_at": r["received_at"], **json.loads(r["payload"])}
+        return {"key": f"a{r['id']}", "at": r["received_at"], "type": "alert", "alert": message}
+
+    def chat_before(self, before: float, limit: int) -> list[dict[str, Any]]:
+        """The chat's rows and the alerts before a time, each newest first."""
+        with self._lock:
+            chat = self._db.execute(
+                "SELECT * FROM chat WHERE at < ? ORDER BY at DESC, id DESC LIMIT ?", (before, limit)
+            ).fetchall()
+            alerts = self._db.execute(
+                "SELECT id, received_at, payload FROM notifications WHERE received_at < ?"
+                " ORDER BY received_at DESC, id DESC LIMIT ?",
+                (before, limit),
+            ).fetchall()
+        return [self._chat_item(r) for r in chat] + [self._alert_item(r) for r in alerts]
+
+    def chat_since(self, seq: int, alert_id: int, limit: int) -> list[dict[str, Any]]:
+        """What was written or changed after these cursors."""
+        with self._lock:
+            chat = self._db.execute(
+                "SELECT * FROM chat WHERE seq > ? ORDER BY seq LIMIT ?", (seq, limit)
+            ).fetchall()
+            alerts = self._db.execute(
+                "SELECT id, received_at, payload FROM notifications WHERE id > ?"
+                " ORDER BY id LIMIT ?",
+                (alert_id, limit),
+            ).fetchall()
+        return [self._chat_item(r) for r in chat] + [self._alert_item(r) for r in alerts]
+
+    def chat_cursors(self) -> tuple[int, int]:
+        """The newest chat seq and alert id: where the page's next look starts."""
+        with self._lock:
+            row = self._db.execute("SELECT COALESCE(MAX(id), 0) FROM notifications").fetchone()
+            return self._seq, int(row[0])

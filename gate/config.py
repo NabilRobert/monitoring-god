@@ -34,11 +34,14 @@ class Settings:
     # Set by the reverse proxy to the visitor's address; ignored when empty.
     client_ip_header: str
     port: int
+    # The dashboard's copy of the chat (ADR-017), on its unpublished port.
+    # Empty: no copy.
+    chat_log_url: str
 
 
 @dataclass(frozen=True)
 class BotSettings:
-    """Fern's listener (gate/bot.py), as the `fern` service runs it."""
+    """Fern's listener (gate/bot.py), in a thread of the gate."""
 
     # The dashboard's state and its copy of the messages, on its unpublished
     # port (dashboard/server.py).
@@ -97,4 +100,5 @@ def load() -> Settings:
         link=env("GATE_LINK", "").strip(),
         client_ip_header=env("GATE_CLIENT_IP_HEADER", ""),
         port=int(env("GATE_PORT", "8080")),
+        chat_log_url=env("GATE_CHAT_LOG_URL", "http://dashboard:9095/chat").strip(),
     )

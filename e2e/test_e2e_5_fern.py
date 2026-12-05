@@ -1,7 +1,8 @@
 """End to end: Fern answers Arthur's commands (gate/bot.py). The test writes
-messages and button taps for the Telegram stand-in to serve; the `fern`
-container polls it, reads the dashboard's state over the internal port,
-asks blackbox to probe the stand-in app, and rotates the gate's login."""
+messages and button taps for the Telegram stand-in to serve; Fern, in the
+gate, polls it, reads the dashboard's state over the internal port, asks
+blackbox to probe the stand-in app, rotates the gate's login, and copies
+the conversation to the dashboard's chat stream (ADR-017)."""
 
 import json
 import time
@@ -245,3 +246,38 @@ def test_login_asks_first_then_rotates_the_gate_s_login(stack: object) -> None:
     done = wait_for_call("editMessageText", "Done. The new login is pinned")
     assert done["body"]["message_id"] == message_id
     assert logins_logged() == before + 1
+
+
+def chat_copy() -> list[tuple[str, str]]:
+    """The dashboard's copy of the chat, read from its database: (type, text)."""
+    script = (
+        "import json, sqlite3\n"
+        "rows = sqlite3.connect('/data/dashboard.db').execute("
+        "'SELECT type, body FROM chat ORDER BY id').fetchall()\n"
+        "print(json.dumps(rows))"
+    )
+    out: list[tuple[str, str]] = []
+    for kind, raw in json.loads(compose("exec", "-T", "dashboard", "python", "-c", script)):
+        body = json.loads(raw)
+        spans = [s["t"] for b in body.get("blocks", []) for s in b["spans"]]
+        out.append((kind, body.get("text") or "".join(spans)))
+    return out
+
+
+def test_the_conversation_reaches_the_dashboard_s_chat_stream(stack: object) -> None:
+    def counts() -> tuple[int, int]:
+        copy = chat_copy()
+        asked = copy.count(("arthur", "/ping"))
+        answered = sum(1 for k, t in copy if k == "fern" and t.startswith("Monitoring · "))
+        return asked, answered
+
+    asked, answered = counts()
+    say("/ping")
+    say("/status", sender=STRANGER)
+    deadline = time.time() + 60
+    while counts() != (asked + 1, answered + 1) and time.time() < deadline:
+        time.sleep(1)
+    assert counts() == (asked + 1, answered + 1), chat_copy()[-6:]
+    notes = [t for k, t in chat_copy() if k == "note"]
+    assert "Fern is listening for commands" in notes
+    assert any(t.startswith(f"Ignored a message from ? (user {STRANGER}") for t in notes)

@@ -8,10 +8,12 @@
 
 import json
 import logging
+import math
 import threading
 import time
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
@@ -19,7 +21,7 @@ from importlib.resources.abc import Traversable
 from pathlib import Path
 from typing import Any, ClassVar
 
-from dashboard import feed, state, traffic
+from dashboard import chat, feed, state, traffic
 from dashboard.config import Settings
 from dashboard.sources import VictoriaMetrics
 from dashboard.store import Store
@@ -46,6 +48,9 @@ LOGINS_RANGES = {"24h": 86400.0, "7d": 7 * 86400.0}
 GATE_CACHE_S = 30
 PAGE_SIZE = 50
 RANGES = {"24h": 1, "7d": 7, "30d": 30}
+# The chat stream (ADR-017): a page of the newest, and at most this many changes per look.
+CHAT_PAGE = 60
+CHAT_CHANGES_MAX = 500
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
@@ -156,6 +161,35 @@ class App:
             body["n_buckets"] = 24 if days == 1 else days
         return json.dumps(body).encode()
 
+    def chat_json(self, params: dict[str, str], now: float | None = None) -> bytes:
+        """The chat and the alerts as one stream, newest first: a page before
+        `before` (the newest without it), or, given `seq` and `alert`, what
+        changed since. The cursors for the next look come with either."""
+        seq, alert = params.get("seq", ""), params.get("alert", "")
+        if seq.isdigit() and alert.isdigit():
+            items = self.store.chat_since(int(seq), int(alert), CHAT_CHANGES_MAX)
+            older = None
+        else:
+            before = _number(params.get("before", "")) or (time.time() if now is None else now) + 1
+            merged = sorted(
+                self.store.chat_before(before, CHAT_PAGE), key=lambda i: i["at"], reverse=True
+            )
+            items = merged[:CHAT_PAGE]
+            full = len(merged) > CHAT_PAGE or len(items) == CHAT_PAGE
+            older = items[-1]["at"] if full else None
+        next_seq, next_alert = self.store.chat_cursors()
+        return json.dumps(
+            {"items": items, "older": older, "seq": next_seq, "alert": next_alert}
+        ).encode()
+
+
+def _number(text: str) -> float | None:
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) and value > 0 else None
+
 
 # The Telegram messages show times in WIB (alertmanager/templates/), so the
 # feed's days are WIB days too.
@@ -233,23 +267,22 @@ class UIHandler(Handler):
         if url.path in self.app.files:
             body, ctype, cache = self.app.files[url.path]
             return self._send(200, body, ctype, {"Cache-Control": cache})
-        if url.path == "/api/state":
-            return self._send(200, self.app.state_json(), "application/json")
-        if url.path == "/api/traffic":
-            params = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
-            return self._send(
-                200, self.app.traffic_json(params.get("range", "")), "application/json"
-            )
-        if url.path == "/api/feed":
-            params = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
-            return self._send(200, self.app.feed_json(params), "application/json")
+        params = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+        api: dict[str, Callable[[], bytes]] = {
+            "/api/state": self.app.state_json,
+            "/api/traffic": lambda: self.app.traffic_json(params.get("range", "")),
+            "/api/feed": lambda: self.app.feed_json(params),
+            "/api/chat": lambda: self.app.chat_json(params),
+        }
+        if url.path in api:
+            return self._send(200, api[url.path](), "application/json")
         self._send(404, b"not found\n")
 
 
 class HookHandler(Handler):
-    """The unpublished port: Alertmanager posts here, and Fern (gate/bot.py)
-    reads the state, feed, traffic and logins here, without the gate's
-    cookie. No Caddy block routes to it: only this stack's containers reach
+    """The unpublished port: Alertmanager posts here, Fern (gate/bot.py)
+    reads the state, feed, traffic and logins here, and the gate posts its
+    copy of the chat here (/chat, ADR-017), all without the gate's cookie. No Caddy block routes to it: only this stack's containers reach
     it, and the front Caddy, which shares monitor_front and already sees
     every signed-in page (ADR-016)."""
 
@@ -272,17 +305,29 @@ class HookHandler(Handler):
         self._send(200, body, "application/json")
 
     def do_POST(self) -> None:
-        if urllib.parse.urlsplit(self.path).path != "/alertmanager":
+        path = urllib.parse.urlsplit(self.path).path
+        if path not in ("/alertmanager", "/chat"):
             return self._send(404, b"not found\n")
         length = int(self.headers.get("Content-Length") or 0)
         if length > MAX_HOOK_BODY:
             return self._send(413, b"too large\n")
+        if path == "/chat":
+            return self._chat(length)
         try:
             notification = feed.parse(json.loads(self.rfile.read(length)))
         except (ValueError, feed.BadPayload) as e:
             log.warning("refused a webhook call: %s", e)
             return self._send(400, b"bad payload\n")
         self.app.store.add_notification(notification)
+        self._send(200, b"ok\n")
+
+    def _chat(self, length: int) -> None:
+        try:
+            events = chat.parse(json.loads(self.rfile.read(length)))
+        except (ValueError, chat.BadEvent) as e:
+            log.warning("refused a chat post: %s", e)
+            return self._send(400, b"bad events\n")
+        self.app.store.add_chat(events)
         self._send(200, b"ok\n")
 
 

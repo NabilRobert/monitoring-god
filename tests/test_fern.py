@@ -5,16 +5,18 @@ Telegram that records, and a state and prober that answer from the test."""
 import io
 import json
 import threading
+import time
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta, timezone
+from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
 
-from gate import bot, config, replies, silences
+from gate import bot, config, replies, silences, transcript
 from gate.bot import MAX_AGE_S, Bot, BotConfig, Sources, parse_command
 from gate.lookup import Probe, SourceDown, parse_probe
 from gate.silences import Request
@@ -73,7 +75,14 @@ class FakeTelegram(Telegram):
     def chat_id(self) -> str:
         return str(CHAT)
 
-    def send(self, html: str, *, silent: bool = True, buttons: Buttons | None = None) -> int:
+    def send(
+        self,
+        html: str,
+        *,
+        silent: bool = True,
+        buttons: Buttons | None = None,
+        shown: str | None = None,
+    ) -> int:
         if self.failing:
             raise TelegramError("sendMessage failed: URLError")
         self.sent.append((html, buttons or []))
@@ -207,12 +216,26 @@ class World:
         return Probe(name, up, 200 if up else None, 0.123 if up else 5.0)
 
 
+class Notes:
+    """The dashboard's copy of the chat, kept in a list (gate/transcript.py)."""
+
+    def __init__(self) -> None:
+        self.events: list[dict[str, Any]] = []
+
+    def record(self, event: dict[str, Any]) -> None:
+        self.events.append(event)
+
+    def of(self, kind: str) -> list[dict[str, Any]]:
+        return [e for e in self.events if e["type"] == kind]
+
+
 @dataclass
 class Rig:
     bot: Bot
     tg: FakeTelegram
     rotator: FakeRotator
     world: World
+    notes: Notes = field(default_factory=Notes)
 
     def bot_pending(self) -> dict[int, Any]:
         return self.bot._pending  # pyright: ignore[reportPrivateUsage]
@@ -249,7 +272,7 @@ class Rig:
 
 @pytest.fixture
 def rig(tmp_path: Path) -> Rig:
-    tg, rotator, world = FakeTelegram(tmp_path), FakeRotator(), World()
+    tg, rotator, world, notes = FakeTelegram(tmp_path), FakeRotator(), World(), Notes()
     b = Bot(
         tg,
         rotator,
@@ -261,9 +284,10 @@ def rig(tmp_path: Path) -> Rig:
             alive_file=tmp_path / "alive",
             clock=lambda: NOW,
             sleep=lambda s: None,
+            notes=notes,
         ),
     )
-    return Rig(b, tg, rotator, world)
+    return Rig(b, tg, rotator, world, notes)
 
 
 # ---- Who and when ----
@@ -1205,7 +1229,14 @@ def test_telegram_down_is_reported_to_the_loop_and_a_failed_reply_is_not(rig: Ri
     assert not rig.bot.poll_once(0)
 
     class Refusing(FakeTelegram):
-        def send(self, html: str, *, silent: bool = True, buttons: Buttons | None = None) -> int:
+        def send(
+            self,
+            html: str,
+            *,
+            silent: bool = True,
+            buttons: Buttons | None = None,
+            shown: str | None = None,
+        ) -> int:
             raise TelegramError("sendMessage was refused")
 
     tg = Refusing(Path())
@@ -1346,3 +1377,194 @@ def test_the_listener_runs_in_the_gate_unless_told_not_to(monkeypatch: pytest.Mo
     assert config.load_bot().listen
     monkeypatch.setenv("FERN_LISTEN", "false")
     assert not config.load_bot().listen
+
+
+# ---- The dashboard's copy of the chat (ADR-017) ----
+
+
+def test_what_arthur_types_goes_to_the_copy_with_its_time(rig: Rig) -> None:
+    rig.say("/status", age=3)
+    assert rig.notes.of("arthur") == [{"type": "arthur", "text": "/status", "at": NOW - 3}]
+
+
+def test_a_tap_goes_to_the_copy_as_the_button_s_label(rig: Rig) -> None:
+    rig.bot.handle(
+        {
+            "callback_query": {
+                "id": "t1",
+                "from": {"id": CHAT},
+                "data": "check:*",
+                "message": {
+                    "message_id": 7,
+                    "chat": {"id": CHAT},
+                    "date": int(NOW - 1),
+                    "reply_markup": keyboard([[("All", "check:*"), ("shop", "check:shop")]]),
+                },
+            }
+        }
+    )
+    assert [e["text"] for e in rig.notes.of("tap")] == ["All"]
+    # A message without its buttons: the tag stands in.
+    rig.tap("check:shop")
+    assert rig.notes.of("tap")[-1]["text"] == "check:shop"
+
+
+def test_a_stranger_gets_no_answer_but_a_warning_in_the_copy(rig: Rig) -> None:
+    rig.bot.handle(
+        {
+            "message": {
+                "message_id": 1,
+                "from": {"id": 111, "username": "mallory"},
+                "chat": {"id": 111},
+                "date": int(NOW),
+                "text": "/login " + "x" * 500,
+            }
+        }
+    )
+    rig.tap("login:yes", sender=111)
+    assert rig.tg.sent == [] and rig.notes.of("arthur") == []
+    message, tap = rig.notes.of("note")
+    assert message["level"] == tap["level"] == "warning"
+    assert message["text"].startswith(
+        "Ignored a message from mallory (user 111, chat 111): /login x"
+    )
+    assert len(message["text"]) <= 300
+    assert tap["text"] == f"Ignored a button tap from ? (user 111, chat {CHAT})"
+
+
+def test_an_old_message_is_in_the_copy_with_why_it_was_skipped(rig: Rig) -> None:
+    rig.say("/login", age=MAX_AGE_S + 30)
+    assert rig.tg.sent == []
+    assert rig.notes.of("arthur")[0]["text"] == "/login"
+    assert rig.notes.of("note")[0]["text"] == "Skipped that: it arrived 150 s late"
+
+
+def test_a_failing_poll_is_noted_once_and_its_end_too(rig: Rig) -> None:
+    rig.tg.failing = True
+    assert not rig.bot.poll_once(0) and not rig.bot.poll_once(0)
+    rig.tg.failing = False
+    assert rig.bot.poll_once(0) and rig.bot.poll_once(0)
+    assert [(e["level"], e["text"]) for e in rig.notes.of("note")] == [
+        ("warning", "Fern can't read new messages: getUpdates was refused"),
+        ("info", "Fern reads messages again"),
+    ]
+
+
+def test_a_broken_answer_is_noted(rig: Rig) -> None:
+    def broken() -> dict[str, Any]:
+        raise KeyError("x")
+
+    rig.bot._src = replace(rig.world.sources(), state=broken)  # pyright: ignore[reportPrivateUsage]
+    rig.tg.inbox = [
+        {
+            "update_id": 1,
+            "message": {
+                "message_id": 2,
+                "from": {"id": CHAT},
+                "chat": {"id": CHAT},
+                "date": int(NOW),
+                "text": "/status",
+            },
+        }
+    ]
+    assert rig.bot.poll_once(0)
+    assert rig.notes.of("note")[-1]["text"] == "Fern couldn't answer: KeyError (in the gate's log)"
+
+
+def answering(body: bytes) -> Any:
+    def urlopen(req: urllib.request.Request, timeout: float) -> io.BytesIO:
+        return io.BytesIO(body)
+
+    return urlopen
+
+
+def test_telegram_copies_what_it_sends_edits_and_deletes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "telegram_bot_token").write_text("111:shared\n")
+    (tmp_path / "telegram_chat_id").write_text(f"{CHAT}\n")
+    monkeypatch.setattr(
+        urllib.request, "urlopen", answering(b'{"ok": true, "result": {"message_id": 5}}')
+    )
+    notes = Notes()
+    tg = Telegram("https://api.telegram.invalid", tmp_path, notes)
+    tg.send("<b>hi</b>", buttons=[[("Again", "check:shop")]])
+    tg.send("secret", shown="hidden")
+    tg.edit(5, "<b>again</b>")
+    tg.delete(5)
+    assert [(e["type"], e.get("html"), e.get("buttons")) for e in notes.events] == [
+        ("fern", "<b>hi</b>", [["Again"]]),
+        ("fern", "hidden", []),
+        ("edit", "<b>again</b>", []),
+        ("delete", None, None),
+    ]
+    assert all(e.get("message_id") == 5 for e in notes.events)
+
+
+def test_a_refused_send_is_not_copied(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "telegram_bot_token").write_text("111:shared\n")
+    (tmp_path / "telegram_chat_id").write_text(f"{CHAT}\n")
+    monkeypatch.setattr(urllib.request, "urlopen", answering(b'{"ok": false}'))
+    notes = Notes()
+    with pytest.raises(TelegramError):
+        Telegram("https://api.telegram.invalid", tmp_path, notes).send("hi")
+    assert notes.events == []
+
+
+def test_the_copy_waits_for_the_dashboard_and_counts_what_it_lost() -> None:
+    posts: list[list[dict[str, Any]]] = []
+    up = threading.Event()
+    sleeps: list[float] = []
+
+    def post(url: str, events: list[dict[str, Any]]) -> None:
+        if not up.is_set():
+            raise OSError("connection refused")
+        posts.append(events)
+
+    def sleep(s: float) -> None:
+        sleeps.append(s)
+        if len(sleeps) == 3:
+            # The queue filled while the dashboard was away.
+            for _ in range(transcript.QUEUE_MAX + 5):
+                copy.record(transcript.note("flood"))
+            up.set()
+
+    copy = transcript.DashboardTranscript("http://dashboard.invalid/chat", post=post, sleep=sleep)
+    copy.record(transcript.note("first"))
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and sum(len(p) for p in posts) < transcript.QUEUE_MAX:
+        time.sleep(0.05)
+    copy.flush()
+    assert sleeps[:3] == [5.0, 10.0, 20.0]
+    sent = [e["text"] for p in posts for e in p]
+    assert sent[0] == "first"
+    lost = [t for t in sent if t.endswith("chat events were lost")]
+    assert lost and int(lost[0].split()[0]) >= 5
+
+
+@pytest.mark.parametrize(("code", "posts"), [(400, 1), (404, 2), (500, 2)])
+def test_a_refused_post_is_dropped_but_a_missing_dashboard_is_retried(
+    code: int, posts: int
+) -> None:
+    import urllib.error
+
+    tries: list[int] = []
+
+    def post(url: str, events: list[dict[str, Any]]) -> None:
+        tries.append(len(events))
+        if len(tries) == 1:
+            raise urllib.error.HTTPError(url, code, "no", Message(), None)
+
+    copy = transcript.DashboardTranscript(
+        "http://dashboard.invalid/chat", post=post, sleep=lambda s: None
+    )
+    copy.record(transcript.note("x"))
+    copy.flush()
+    copy.record(transcript.note("y"))
+    copy.flush()
+    # A refused batch is gone; a retried one is posted again, then the next.
+    assert len(tries) == posts + 1
+
+
+def test_no_copy_never_fails() -> None:
+    transcript.NoTranscript().record(transcript.note("x"))
