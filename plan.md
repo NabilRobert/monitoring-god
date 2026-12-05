@@ -160,13 +160,11 @@ page), so the chat and the page never disagree.
 - **Long polling:** Fern asks Telegram for new messages over outbound
   HTTPS. No port opens, nothing is added to Caddy, nothing new is
   reachable from outside. Python's standard library, as the gate is.
-- **Where:** a small `fern` container from the gate's image
-  (`python -m gate bot`), so `/login` reuses the gate's own rotation. The
-  dashboard serves its state, traffic and feed to Fern on its internal
-  port (9095), which no Caddy block routes to.
-- **Memory:** a 32 MB cap (the same image measured 17 MiB), taking the
-  always-on total from 512 to 544 MB. Or a thread inside the gate, for
-  0 MB more, if memory matters more than keeping the two apart.
+- **Where:** a thread in the gate (`python -m gate serve`), so `/login`
+  reuses the gate's own rotation. The dashboard serves its state, traffic
+  and feed to Fern on its internal port (9095), which no Caddy block
+  routes to. (Step 1 shipped her own `fern` container; see below.)
+- **Memory:** none more: the gate's 32 MB holds both (18.5 MiB measured).
 
 ## The rules
 
@@ -187,9 +185,11 @@ page), so the chat and the page never disagree.
 ## To decide
 
 1. **Which commands?** Cross out the ones you won't use; add any missing.
-2. **32 MB for a `fern` container,** or a thread in the gate?
+2. **32 MB for a `fern` container,** or a thread in the gate? *A thread
+   in the gate, decided 2026-12-05.*
 3. **Juku shares this bot** (ADR-002). If Juku ever reads messages from
    it, the two would steal each other's messages, and Fern needs her own
-   bot.
+   bot. *Her own bot, decided 2026-12-05: `secrets/fern_bot_token`
+   (docs/runbook-dashboard.md, step 10).*
 4. **Silences from the phone:** yes, or leave them to `amtool` on the
    server? *Yes, decided 2026-12-05: built with the rules above.*

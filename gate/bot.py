@@ -40,6 +40,8 @@ BACKOFF_S = 5
 BACKOFF_MAX_S = 60
 # Apps probed at once by "All".
 PROBES_AT_ONCE = 4
+# After the listener itself fails, inside the gate: wait, then start again.
+RESTART_S = 60
 # Status's buttons: each answered as its command, in a new message.
 COMMAND_TAPS = ("alerts", "apps", "server", "check")
 
@@ -155,18 +157,24 @@ class Bot:
         """Reads and answers what arrived. False when Telegram didn't answer."""
         try:
             updates = self._tg.updates(self._offset, wait_s)
-        except TelegramError as e:
-            # A refused getUpdates often means another poller on this bot.
+        except (TelegramError, OSError) as e:
+            # A refused getUpdates often means another poller on this bot;
+            # OSError, an unreadable secrets file.
             log.warning("could not read new messages: %s", e)
             return False
         for update in updates:
             update_id = update.get("update_id")
             if isinstance(update_id, int):
+                # Moved on first, so a message that breaks something is
+                # skipped, not read again forever.
                 self._offset = max(self._offset, update_id + 1)
             try:
                 self.handle(update)
             except TelegramError as e:
                 log.warning("could not answer: %s", e)
+            except Exception:
+                # Never let one message stop the listener (it runs in the gate).
+                log.exception("could not answer an update")
         if self._cfg.alive_file:
             self._cfg.alive_file.touch()
         return True
@@ -414,6 +422,17 @@ class Bot:
         if too_soon := self._too_soon():
             return too_soon
         return replies.LOGIN_DONE if self._rotator.tick(force=True) else replies.LOGIN_FAILED
+
+
+def supervise(bot: Bot, sleep: Callable[[float], None] = time.sleep) -> None:
+    """Runs the listener inside the gate's process (`python -m gate serve`):
+    whatever goes wrong in it, it starts again and the gate goes on."""
+    while True:
+        try:
+            bot.run_forever()
+        except Exception:
+            log.exception("Fern's listener stopped; starting again in a minute")
+        sleep(RESTART_S)
 
 
 def alive(path: Path, now: float | None = None, max_age_s: float = 3 * WAIT_S) -> bool:

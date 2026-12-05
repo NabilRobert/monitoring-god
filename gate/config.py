@@ -57,6 +57,8 @@ class BotSettings:
     owner_id: str
     # How soon after one login /login may send another.
     login_every_s: float
+    # Whether `python -m gate serve` runs the listener too (the default).
+    listen: bool
 
 
 def load_bot() -> BotSettings:
@@ -71,6 +73,7 @@ def load_bot() -> BotSettings:
         vmalert_url=env("FERN_VMALERT_URL", "http://vmalert:8880").rstrip("/"),
         owner_id=env("FERN_OWNER_ID", "").strip(),
         login_every_s=float(env("FERN_LOGIN_EVERY_S", "600")),
+        listen=env("FERN_LISTEN", "true") != "false",
     )
 
 

@@ -131,7 +131,7 @@ def when(iso: str, tz: tzinfo) -> str:
         # Go writes up to 9 fractional digits; Python reads at most 6.
         at = datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", iso))
     except ValueError:
-        return iso
+        return _e(iso)
     return at.astimezone(tz).strftime("%b %-d %H:%M")
 
 
@@ -250,7 +250,7 @@ def _host_line(s: dict[str, Any]) -> str:
         parts.append(f"Disk {h['disk_used_ratio']:.0%}")
     if h.get("load1") is not None:
         cpus = _obj(s.get("server")).get("cpus")
-        parts.append(f"Load {h['load1']:.2f}" + (f" ({cpus} CPUs)" if cpus else ""))
+        parts.append(f"Load {h['load1']:.2f}" + (f" ({int(cpus)} CPUs)" if cpus else ""))
     return " · ".join(parts) or "Host: no figures yet"
 
 
@@ -467,7 +467,7 @@ def _load_line(h: dict[str, Any], cpus: Any) -> str | None:
     line = f"Load {h['load1']:.2f}"
     if cpus:
         per_cpu = h["load1"] / cpus
-        line += f" · {per_cpu:.2f} per CPU{level(per_cpu, 1, 2)} ({cpus} CPUs)"
+        line += f" · {per_cpu:.2f} per CPU{level(per_cpu, 1, 2)} ({int(cpus)} CPUs)"
     if h.get("load5") is not None:
         line += f" · 5 min {h['load5']:.2f}"
     return line

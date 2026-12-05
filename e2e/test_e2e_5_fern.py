@@ -233,11 +233,15 @@ def test_a_stranger_and_an_old_message_get_no_answer(stack: object) -> None:
 
 
 def test_login_asks_first_then_rotates_the_gate_s_login(stack: object) -> None:
+    def logins_logged() -> int:
+        # The gate writes logins to its log here (GATE_DELIVER: log), never
+        # as a recorded Telegram message; it wrote one as it started.
+        return compose("logs", "--no-color", "gate").count("gate login: username")
+
+    before = logins_logged()
     say("/login")
     message_id = sent_id("signs everyone out, you too")
     tap("login:yes", message_id)
     done = wait_for_call("editMessageText", "Done. The new login is pinned")
     assert done["body"]["message_id"] == message_id
-    # The gate writes logins to its log here (GATE_DELIVER: log), so the
-    # new one shows in Fern's log, never as a recorded Telegram message.
-    assert "gate login: username" in compose("logs", "--no-color", "fern")
+    assert logins_logged() == before + 1

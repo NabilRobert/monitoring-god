@@ -158,10 +158,13 @@ services:
     # The login in front of the dashboard, and of any other site that
     # imports the Caddy snippet: a new username and password every morning,
     # sent to the Telegram chat (ADR-014, docs/runbook-dashboard.md).
+    # Fern answers Arthur's commands from here too, in a thread that polls
+    # Telegram (no port opens; plan.md, ADR-016).
     build: ../gate
     image: systems-monitoring-gate:local
     volumes:
-      # Alertmanager's bot token and chat ID: the same bot sends the login.
+      # The chat ID, and the bot token: Fern's own (fern_bot_token) if it's
+      # there, else Alertmanager's shared one.
       - ./secrets:/secrets:ro
       - gate-data:/data
     environment:
@@ -171,6 +174,10 @@ services:
       GATE_LINK: ${GATE_LINK:-}
       # Set by the Caddy snippet from Cloudflare's CF-Connecting-IP.
       GATE_CLIENT_IP_HEADER: X-Gate-Client-IP
+      # Arthur's Telegram user ID; empty means the chat ID (a private chat).
+      FERN_OWNER_ID: ${FERN_OWNER_ID:-}
+      # false: the gate without Fern's commands.
+      FERN_LISTEN: ${FERN_LISTEN:-true}
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
@@ -182,42 +189,6 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-    restart: unless-stopped
-
-  fern:
-    # Fern answers Arthur's commands in the chat (/status, /check, /login...):
-    # the gate's image, polling Telegram, so no port opens (plan.md, ADR-016).
-    # Reads the dashboard's state on its unpublished port and asks blackbox
-    # for a probe; /login rotates the gate's login in the shared database.
-    build: ../gate
-    image: systems-monitoring-gate:local
-    command: ["python", "-m", "gate", "bot"]
-    depends_on: [gate]
-    volumes:
-      - ./secrets:/secrets:ro
-      - gate-data:/data
-    tmpfs:
-      - /tmp:size=1m
-    environment:
-      HOST_LABEL: ${HOST_LABEL:-server}
-      GATE_ROTATE_AT: ${GATE_ROTATE_AT:-07:00}
-      GATE_LINK: ${GATE_LINK:-}
-      # Arthur's Telegram user ID; empty means the chat ID (a private chat).
-      FERN_OWNER_ID: ${FERN_OWNER_ID:-}
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    user: "65534:65534"
-    mem_limit: 32m
-    pids_limit: 32
-    healthcheck:
-      # Touched after each poll of Telegram: stale means Fern can't hear you.
-      test: ["CMD", "python", "-m", "gate", "alive"]
-      interval: 60s
-      timeout: 10s
-      retries: 3
-      start_period: 30s
-      start_interval: 5s
     restart: unless-stopped
 
   dashboard:
