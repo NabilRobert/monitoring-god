@@ -18,9 +18,11 @@ from datetime import datetime, timedelta
 from hashlib import sha256
 from typing import Protocol
 
+from gate import transcript
 from gate.config import Settings
 from gate.store import NewLogin, Store
 from gate.telegram import Telegram, TelegramError
+from gate.transcript import NoTranscript, Transcript
 
 log = logging.getLogger("gate")
 
@@ -71,19 +73,26 @@ class TelegramDelivery:
     def send_login(self, username: str, password: str, valid_until: float) -> int | None:
         # "Dec 5 07:00 WIB"
         until = datetime.fromtimestamp(valid_until, self._s.tz).strftime("%b %-d %H:%M %Z")
+
         # Fern, the monitoring's name, speaks as in the alerts
         # (deploy/alertmanager/templates/telegram.tmpl); the facts stay plain.
-        lines = [
-            f"🔑 <b>Today's login</b> · {html.escape(self._s.host_label)}",
-            "<i>Here's today's key. Keep it to yourself, okay?</i>",
-            "",
-            f"<blockquote>Username: <code>{username}</code>",
-            f"Password: <code>{password}</code></blockquote>",
-            *([f"🔗 {html.escape(self._s.link)}"] if self._s.link else []),
-            f"⏳ Until {until}. Earlier logins and sessions no longer work.",
-            FERN,
-        ]
-        message_id = self._tg.send("\n".join(lines))
+        def text(user: str, secret: str) -> str:
+            return "\n".join(
+                [
+                    f"🔑 <b>Today's login</b> · {html.escape(self._s.host_label)}",
+                    "<i>Here's today's key. Keep it to yourself, okay?</i>",
+                    "",
+                    f"<blockquote>Username: <code>{user}</code>",
+                    f"Password: <code>{secret}</code></blockquote>",
+                    *([f"🔗 {html.escape(self._s.link)}"] if self._s.link else []),
+                    f"⏳ Until {until}. Earlier logins and sessions no longer work.",
+                    FERN,
+                ]
+            )
+
+        # The dashboard's copy of the chat never holds the login (ADR-017).
+        hidden = "<i>only in Telegram</i>"
+        message_id = self._tg.send(text(username, password), shown=text(hidden, hidden))
         # Pinned, so today's login is one tap away; retract() deletes it,
         # and its pin, when the next one comes.
         try:
@@ -126,10 +135,18 @@ class LogDelivery:
 
 
 class Auth:
-    def __init__(self, store: Store, delivery: Delivery, settings: Settings) -> None:
+    def __init__(
+        self,
+        store: Store,
+        delivery: Delivery,
+        settings: Settings,
+        notes: Transcript | None = None,
+    ) -> None:
         self._store = store
         self._delivery = delivery
         self._settings = settings
+        # Failed sign-ins, for the dashboard's copy of the chat (ADR-017).
+        self._notes = notes or NoTranscript()
         self._fails: defaultdict[str, deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
         self._retry_at = 0.0
@@ -207,6 +224,12 @@ class Auth:
             if not ok or cred is None:
                 self._fails[ip].append(now)
                 log.warning("failed login to %s from %s", site, ip)
+                locked = " · locked out for 15 min" if self.rate_limited(ip, now) else ""
+                self._notes.record(
+                    transcript.note(
+                        f"Failed sign-in to {site or 'the gate'} from {ip}{locked}", "warning"
+                    )
+                )
                 return ""
             self._fails.pop(ip, None)
             token = secrets.token_urlsafe(32)

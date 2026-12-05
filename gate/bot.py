@@ -1,5 +1,5 @@
-"""Fern answers Arthur's commands in the alerts' chat: `python -m gate bot`,
-the `fern` service (plan.md, ADR-016).
+"""Fern answers Arthur's commands in the alerts' chat, in a thread of the
+gate (plan.md, ADR-016).
 
 She asks Telegram for new messages and button taps (long polling), so no
 port opens and nothing new is reachable from outside. She acts only on
@@ -8,22 +8,27 @@ minutes, and only reads, except /login and /silence, which ask first, and
 /unsilence, which only brings alerts back.
 
 Detection only: no command restarts anything, runs a shell, or touches a
-firewall, SSH or an account."""
+firewall, SSH or an account.
+
+What Arthur types and taps, and her own events, go to the dashboard's copy
+of the chat (gate/transcript.py, ADR-017); what she sends goes there from
+gate/telegram.py."""
 
 import logging
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import tzinfo
 from pathlib import Path
 from typing import Any, Protocol, cast
 
-from gate import lookup, replies, silences
+from gate import lookup, replies, silences, transcript
 from gate.config import BotSettings
 from gate.lookup import Probe, SourceDown
 from gate.silences import Request
 from gate.telegram import Buttons, Telegram, TelegramError
+from gate.transcript import NoTranscript, Transcript
 
 log = logging.getLogger("fern")
 
@@ -44,6 +49,8 @@ PROBES_AT_ONCE = 4
 RESTART_S = 60
 # Status's buttons: each answered as its command, in a new message.
 COMMAND_TAPS = ("alerts", "apps", "server", "check")
+# What the dashboard's copy keeps of a stranger's message.
+STRANGER_TEXT_MAX = 200
 
 
 class Rotator(Protocol):
@@ -98,6 +105,8 @@ class BotConfig:
     # The tests pass their own.
     clock: Callable[[], float] = time.time
     sleep: Callable[[float], None] = time.sleep
+    # The dashboard's copy of the chat (ADR-017).
+    notes: Transcript = field(default_factory=NoTranscript)
 
 
 def _obj(value: Any) -> dict[str, Any]:
@@ -111,6 +120,25 @@ def parse_command(text: str) -> tuple[str, str] | None:
         return None
     head, _, rest = text.strip().partition(" ")
     return head[1:].split("@", 1)[0].lower(), rest.strip()
+
+
+def tapped_label(tag: str, message: dict[str, Any]) -> str:
+    """The label of the button whose tag came back, as the message shows it."""
+    rows = _obj(message.get("reply_markup")).get("inline_keyboard")
+    for row in cast(list[Any], rows) if isinstance(rows, list) else []:
+        for button in cast(list[Any], row) if isinstance(row, list) else []:
+            if _obj(button).get("callback_data") == tag:
+                return str(_obj(button).get("text", tag))
+    return tag
+
+
+def stranger(sender: dict[str, Any], message: dict[str, Any], what: str) -> str:
+    """Who wrote to the bot, besides Arthur, for the copy of the chat."""
+    name = sender.get("username") or sender.get("first_name") or "?"
+    chat = _obj(message.get("chat")).get("id", "?")
+    text = str(message.get("text", ""))[:STRANGER_TEXT_MAX]
+    said = f": {text}" if text and what == "message" else ""
+    return f"Ignored a {what} from {name} (user {sender.get('id', '?')}, chat {chat}){said}"
 
 
 class Bot:
@@ -128,6 +156,8 @@ class Bot:
         self._clock = config.clock
         self._sleep = config.sleep
         self._offset = 0
+        # Telegram stopped answering polls: noted once, and again when it's back.
+        self._deaf = False
         # Each /silence waiting for its button, by the asking message's id.
         self._pending: dict[int, tuple[float, Request]] = {}
 
@@ -137,6 +167,7 @@ class Bot:
         """Puts the commands in this chat's `/` menu. Not fatal: typing works without."""
         if self._cfg.alive_file:
             self._cfg.alive_file.touch()
+        self.note("Fern is listening for commands")
         try:
             self._tg.set_commands(replies.COMMANDS)
         except TelegramError as e:
@@ -161,7 +192,13 @@ class Bot:
             # A refused getUpdates often means another poller on this bot;
             # OSError, an unreadable secrets file.
             log.warning("could not read new messages: %s", e)
+            if not self._deaf:
+                self.note(f"Fern can't read new messages: {e}", "warning")
+                self._deaf = True
             return False
+        if self._deaf:
+            self.note("Fern reads messages again")
+            self._deaf = False
         for update in updates:
             update_id = update.get("update_id")
             if isinstance(update_id, int):
@@ -172,12 +209,19 @@ class Bot:
                 self.handle(update)
             except TelegramError as e:
                 log.warning("could not answer: %s", e)
-            except Exception:
+                self.note(f"Fern couldn't answer: {e}", "warning")
+            except Exception as e:
                 # Never let one message stop the listener (it runs in the gate).
                 log.exception("could not answer an update")
+                self.note(
+                    f"Fern couldn't answer: {type(e).__name__} (in the gate's log)", "warning"
+                )
         if self._cfg.alive_file:
             self._cfg.alive_file.touch()
         return True
+
+    def note(self, text: str, level: str = "info") -> None:
+        self._cfg.notes.record(transcript.note(text, level))
 
     # ---- Who and when ----
 
@@ -195,18 +239,27 @@ class Bot:
     def handle(self, update: dict[str, Any]) -> None:
         if "message" in update:
             message = _obj(update["message"])
+            sender = _obj(message.get("from"))
             # Anyone else gets no answer, not even an error.
-            if not self._from_arthur(_obj(message.get("from")), message):
+            if not self._from_arthur(sender, message):
+                self.note(stranger(sender, message, "message"), "warning")
                 return
+            date = message.get("date")
+            at = float(date) if isinstance(date, int | float) else None
+            self._cfg.notes.record(transcript.message("arthur", str(message.get("text", "")), at))
             if self._age(message) > MAX_AGE_S:
                 log.info("skipped a message %.0f s old", self._age(message))
+                self.note(f"Skipped that: it arrived {self._age(message):.0f} s late")
                 return
             self.command(str(message.get("text", "")))
         elif "callback_query" in update:
             tap = _obj(update["callback_query"])
             message = _obj(tap.get("message"))
             if not self._from_arthur(_obj(tap.get("from")), message):
+                self.note(stranger(_obj(tap.get("from")), message, "button tap"), "warning")
                 return
+            label = tapped_label(str(tap.get("data", "")), message)
+            self._cfg.notes.record(transcript.message("tap", label))
             self.tap(str(tap.get("id", "")), str(tap.get("data", "")), message)
 
     # ---- Commands ----
@@ -430,8 +483,12 @@ def supervise(bot: Bot, sleep: Callable[[float], None] = time.sleep) -> None:
     while True:
         try:
             bot.run_forever()
-        except Exception:
+        except Exception as e:
             log.exception("Fern's listener stopped; starting again in a minute")
+            bot.note(
+                f"Fern's listener stopped ({type(e).__name__}); starting again in a minute",
+                "warning",
+            )
         sleep(RESTART_S)
 
 

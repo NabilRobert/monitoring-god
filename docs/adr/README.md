@@ -39,6 +39,7 @@ others were rejected.
 | [ADR-014](0014-dashboard-and-gate.md) | A dashboard, behind a daily-rotating login |
 | [ADR-015](0015-traffic-and-heartbeat.md) | Traffic counts, and an alarm for when Fern is down |
 | [ADR-016](0016-fern-answers-commands.md) | Fern answers commands in the chat |
+| [ADR-017](0017-chat-stream.md) | The chat on the dashboard |
 
 ## Open, for Arthur
 

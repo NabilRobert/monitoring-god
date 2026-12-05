@@ -15,6 +15,7 @@ from gate.auth import Auth, Delivery, LogDelivery, TelegramDelivery
 from gate.server import serve
 from gate.store import Store
 from gate.telegram import Telegram
+from gate.transcript import DashboardTranscript, NoTranscript, Transcript
 
 # Written by the listener after each poll; /tmp is a tmpfs in deploy/compose.yaml.
 ALIVE_FILE = Path("/tmp/fern-alive")
@@ -29,13 +30,19 @@ def main(argv: list[str]) -> int:
     )
     settings = config.load()
     store = Store(settings.db_path)
-    telegram = Telegram(settings.telegram_api_url, settings.secrets_dir)
+    copy: Transcript = (
+        DashboardTranscript(settings.chat_log_url) if settings.chat_log_url else NoTranscript()
+    )
+    telegram = Telegram(settings.telegram_api_url, settings.secrets_dir, copy)
     delivery: Delivery = (
         TelegramDelivery(telegram, settings) if settings.deliver == "telegram" else LogDelivery()
     )
-    auth = Auth(store, delivery, settings)
+    auth = Auth(store, delivery, settings, copy)
     if command == "rotate":
-        return 0 if auth.tick(force=True) else 1
+        rotated = auth.tick(force=True)
+        if isinstance(copy, DashboardTranscript):
+            copy.flush()
+        return 0 if rotated else 1
     b = config.load_bot()
 
     def listener(alive_file: Path | None) -> bot.Bot:
@@ -44,6 +51,7 @@ def main(argv: list[str]) -> int:
             owner_id=b.owner_id,
             login_every_s=b.login_every_s,
             alive_file=alive_file,
+            notes=copy,
         )
         return bot.Bot(telegram, auth, bot.live_sources(b), cfg)
 

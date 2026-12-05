@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, watchEffect } from "vue";
 import AlertFeed from "./components/AlertFeed.vue";
 import AppHeader from "./components/AppHeader.vue";
 import AppsList from "./components/AppsList.vue";
+import ChatSection from "./components/ChatSection.vue";
 import ContainerGroups from "./components/ContainerGroups.vue";
 import FiringAlerts from "./components/FiringAlerts.vue";
 import HeroStatus from "./components/HeroStatus.vue";
@@ -67,6 +68,7 @@ onUnmounted(() => window.removeEventListener("scroll", hideTooltip));
             </div>
           </section>
         </template>
+        <ChatSection id="chat" />
       </div>
       <!-- The feed becomes a side panel, like a chat pane beside the dashboard. -->
       <aside class="xl:sticky xl:top-21.5">

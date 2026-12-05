@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppWindow, Bell, Globe, LayoutDashboard, Server } from "@lucide/vue";
+import { AppWindow, Bell, Globe, LayoutDashboard, MessageCircle, Server } from "@lucide/vue";
 import { onMounted, onUnmounted, ref, watch } from "vue";
 
 // The sections, as icons: a rail on the left on wide screens, a tab bar at
@@ -12,6 +12,7 @@ const sections = [
   { id: "apps", label: "Apps", icon: AppWindow },
   { id: "traffic", label: "Traffic", icon: Globe },
   { id: "server", label: "Server", icon: Server },
+  { id: "chat", label: "Chat", icon: MessageCircle },
   { id: "feed", label: "Feed", icon: Bell },
 ];
 

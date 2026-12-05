@@ -172,3 +172,55 @@ export interface Traffic {
   last_request_age_s?: number | null;
   error?: string;
 }
+
+/** /api/chat: the chat's copy and the alerts as one stream (ADR-017).
+ * Fern's messages come as blocks of styled spans, never as HTML. */
+export interface ChatSpan {
+  t: string;
+  b?: boolean;
+  i?: boolean;
+  u?: boolean;
+  s?: boolean;
+  code?: boolean;
+  spoiler?: boolean;
+  /** Only ever an https:// address (dashboard/chat.py). */
+  href?: string;
+}
+
+export interface ChatBlock {
+  kind: "text" | "quote" | "pre";
+  spans: ChatSpan[];
+}
+
+interface ChatBase {
+  /** "c12" for the chat's copy, "a34" for an alert: unique in the stream. */
+  key: string;
+  at: number;
+}
+
+export interface ChatLine extends ChatBase {
+  /** arthur: typed; tap: a button he tapped; fern: her message; note: an event. */
+  type: "arthur" | "tap" | "fern" | "note";
+  edited: boolean;
+  deleted: boolean;
+  text?: string;
+  blocks?: ChatBlock[];
+  buttons?: string[][];
+  level?: "info" | "warning";
+}
+
+export interface ChatAlert extends ChatBase {
+  type: "alert";
+  alert: FeedMessage;
+}
+
+export type ChatItem = ChatLine | ChatAlert;
+
+export interface ChatPage {
+  items: ChatItem[];
+  /** Pass as `before` for the page before this one; null when there's none. */
+  older: number | null;
+  /** Where the next look for changes starts. */
+  seq: number;
+  alert: number;
+}

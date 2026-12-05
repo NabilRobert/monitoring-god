@@ -177,6 +177,8 @@ services:
       FERN_OWNER_ID: ${FERN_OWNER_ID:-}
       # false: the gate without Fern's commands.
       FERN_LISTEN: ${FERN_LISTEN:-true}
+      # The dashboard's copy of the chat (ADR-017); empty turns it off.
+      GATE_CHAT_LOG_URL: ${GATE_CHAT_LOG_URL-http://dashboard:9095/chat}
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]

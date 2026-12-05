@@ -1,4 +1,4 @@
-import type { FeedFilters, FeedPage, FeedRange, State, Traffic } from "./types";
+import type { ChatPage, FeedFilters, FeedPage, FeedRange, State, Traffic } from "./types";
 
 export class SignedOut extends Error {}
 
@@ -29,3 +29,7 @@ export function fetchFeed(filters: FeedFilters, before?: number): Promise<FeedPa
   if (before) params.set("before", String(before));
   return getJSON<FeedPage>(`/api/feed?${params}`);
 }
+
+/** The newest page, the page `before` a time, or what changed since `seq` and `alert`. */
+export const fetchChat = (params: Record<string, string>) =>
+  getJSON<ChatPage>(`/api/chat?${new URLSearchParams(params)}`);

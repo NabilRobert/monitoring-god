@@ -48,6 +48,7 @@ def settings(tmp_path: Path) -> Settings:
         link="https://monitor.example.org",
         client_ip_header="X-Gate-Client-IP",
         port=0,
+        chat_log_url="",
     )
 
 
@@ -162,11 +163,20 @@ class SentMessages(Telegram):
     def __init__(self, tmp_path: Path) -> None:
         super().__init__("http://telegram.invalid", tmp_path)
         self.sent: list[str] = []
+        self.shown: list[str] = []
 
         self.pinned: list[int] = []
 
-    def send(self, html: str, *, silent: bool = True, buttons: Buttons | None = None) -> int:
+    def send(
+        self,
+        html: str,
+        *,
+        silent: bool = True,
+        buttons: Buttons | None = None,
+        shown: str | None = None,
+    ) -> int:
         self.sent.append(html)
+        self.shown.append(html if shown is None else shown)
         return len(self.sent)
 
     def pin(self, message_id: int) -> None:
@@ -179,6 +189,16 @@ def test_the_login_message_links_to_the_page_and_is_signed(tmp_path: Path) -> No
     assert "<code>user</code>" in tg.sent[0] and "<code>pass</code>" in tg.sent[0]
     assert "https://monitor.example.org" in tg.sent[0]
     assert tg.sent[0].endswith("— Fern 🌸")
+
+
+def test_the_dashboard_s_copy_of_the_login_message_hides_the_login(tmp_path: Path) -> None:
+    tg = SentMessages(tmp_path)
+    TelegramDelivery(tg, settings(tmp_path)).send_login("user4567", "abcd-efgh", T0)
+    assert "user4567" not in tg.shown[0] and "abcd-efgh" not in tg.shown[0]
+    assert "<code><i>only in Telegram</i></code>" in tg.shown[0]
+    assert tg.shown[0].replace("<i>only in Telegram</i>", "x") == tg.sent[0].replace(
+        "user4567", "x"
+    ).replace("abcd-efgh", "x")
 
 
 def test_the_login_message_says_until_when_in_wib(
@@ -233,6 +253,24 @@ def test_too_many_failures_lock_out_that_address_only(auth: Auth, recorder: Reco
     assert auth.sign_in(*recorder.logins[0], "192.0.2.1", now=T0)
     # The lockout lasts 15 minutes.
     assert auth.sign_in(*recorder.logins[0], "192.0.2.66", now=T0 + 15 * 60 + 1)
+
+
+def test_a_failed_sign_in_is_noted_for_the_dashboard(tmp_path: Path, recorder: Recorder) -> None:
+    events: list[dict[str, object]] = []
+
+    class Notes:
+        def record(self, event: dict[str, object]) -> None:
+            events.append(event)
+
+    a = Auth(Store(tmp_path / "gate.db"), recorder, settings(tmp_path), Notes())
+    a.tick(T0)
+    for _ in range(FAILS_PER_IP):
+        a.sign_in("x", "y", "192.0.2.66", "monitor", now=T0)
+    assert a.sign_in(*recorder.logins[0], "192.0.2.1", "monitor", now=T0)
+    texts = [e["text"] for e in events]
+    assert texts[0] == "Failed sign-in to monitor from 192.0.2.66"
+    assert texts[-1] == "Failed sign-in to monitor from 192.0.2.66 · locked out for 15 min"
+    assert len(texts) == FAILS_PER_IP and {e["level"] for e in events} == {"warning"}
 
 
 def test_signing_out_ends_the_session(auth: Auth, recorder: Recorder) -> None:
