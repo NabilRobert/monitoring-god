@@ -2,8 +2,10 @@
 she answers, what she says, and what a button tap does. No network: a
 Telegram that records, and a state and prober that answer from the test."""
 
+import io
 import json
 import threading
+import urllib.request
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,11 +14,11 @@ from typing import Any, ClassVar
 
 import pytest
 
-from gate import bot, replies, silences
+from gate import bot, config, replies, silences
 from gate.bot import MAX_AGE_S, Bot, BotConfig, Sources, parse_command
 from gate.lookup import Probe, SourceDown, parse_probe
 from gate.silences import Request
-from gate.telegram import Buttons, Telegram, TelegramError, keyboard
+from gate.telegram import Buttons, Telegram, TelegramError, keyboard, token_file
 
 WIB = timezone(timedelta(hours=7), "WIB")
 CHAT = 424242
@@ -1266,3 +1268,111 @@ def test_the_loop_backs_off_while_telegram_is_down_and_resets_after(rig: Rig) ->
     with pytest.raises(Stop):
         b.run_forever()
     assert waits == [5, 10, 20, 40, 60, 60]
+
+
+# ---- Inside the gate: nothing Fern does may stop it ----
+
+
+def test_a_message_that_breaks_something_is_skipped_and_the_loop_goes_on(rig: Rig) -> None:
+    rig.tg.inbox = [
+        {"update_id": 5, "message": {"from": {"id": CHAT}, "chat": {"id": CHAT},
+                                     "date": int(NOW), "text": "/status"}},
+        {"update_id": 6, "message": {"from": {"id": CHAT}, "chat": {"id": CHAT},
+                                     "date": int(NOW), "text": "/help"}},
+    ]  # fmt: skip
+    rig.world.state = state(server={"cpus": "not a number"})  # int() fails in /status
+    assert rig.bot.poll_once(0)
+    assert rig.tg.texts() == [replies.help_text()]
+    assert rig.bot.poll_once(0) and rig.tg.offsets == [0, 7]
+
+
+def test_an_unreadable_secrets_file_is_a_failed_poll_not_a_crash(rig: Rig) -> None:
+    class NoSecrets(FakeTelegram):
+        def updates(self, offset: int, wait_s: int) -> list[dict[str, Any]]:
+            raise FileNotFoundError("/secrets/telegram_bot_token")
+
+    b = Bot(NoSecrets(Path()), rig.rotator, rig.world.sources(), BotConfig(WIB, "", 0))
+    assert not b.poll_once(0)
+
+
+def test_the_supervisor_starts_the_listener_again_after_it_fails(rig: Rig) -> None:
+    runs: list[int] = []
+    waits: list[float] = []
+
+    class Stop(BaseException):
+        pass
+
+    class Failing(Bot):
+        def run_forever(self) -> None:
+            runs.append(1)
+            raise RuntimeError("a bug")
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        if len(waits) == 3:
+            raise Stop
+
+    failing = Failing(rig.tg, rig.rotator, rig.world.sources(), BotConfig(WIB, "", 0))
+    with pytest.raises(Stop):
+        bot.supervise(failing, sleep)
+    assert len(runs) == 3 and waits == [bot.RESTART_S] * 3
+
+
+def test_odd_values_are_escaped_too() -> None:
+    assert replies.when("<b>soon</b>", WIB) == "&lt;b&gt;soon&lt;/b&gt;"
+
+
+# ---- Fern's own bot ----
+
+
+def test_fern_uses_her_own_bot_when_its_token_is_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "telegram_bot_token").write_text("111:shared\n")
+    (tmp_path / "telegram_chat_id").write_text(f"{CHAT}\n")
+    assert token_file(tmp_path) == "telegram_bot_token"
+    (tmp_path / "fern_bot_token").write_text("222:fern\n")
+    assert token_file(tmp_path) == "fern_bot_token"
+
+    urls: list[str] = []
+
+    def urlopen(req: urllib.request.Request, timeout: float) -> io.BytesIO:
+        urls.append(req.full_url)
+        return io.BytesIO(b'{"ok": true, "result": {"message_id": 1}}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    Telegram("https://api.telegram.invalid", tmp_path, token_file(tmp_path)).send("hi")
+    Telegram("https://api.telegram.invalid", tmp_path).send("hi")
+    assert urls == [
+        "https://api.telegram.invalid/bot222:fern/sendMessage",
+        "https://api.telegram.invalid/bot111:shared/sendMessage",
+    ]
+
+
+def test_the_listener_runs_in_the_gate_unless_told_not_to(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("FERN_LISTEN", raising=False)
+    assert config.load_bot().listen
+    monkeypatch.setenv("FERN_LISTEN", "false")
+    assert not config.load_bot().listen
+
+
+def test_clearing_the_menu_touches_this_chat_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "telegram_bot_token").write_text("111:shared\n")
+    (tmp_path / "telegram_chat_id").write_text(f"{CHAT}\n")
+    calls: list[tuple[str, Any]] = []
+
+    def urlopen(req: urllib.request.Request, timeout: float) -> io.BytesIO:
+        data = req.data if isinstance(req.data, bytes) else b"{}"
+        calls.append((req.full_url, json.loads(data)))
+        return io.BytesIO(b'{"ok": true, "result": true}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    Telegram("https://api.telegram.invalid", tmp_path).clear_commands()
+    assert calls == [
+        (
+            "https://api.telegram.invalid/bot111:shared/deleteMyCommands",
+            {"scope": {"type": "chat", "chat_id": str(CHAT)}},
+        )
+    ]

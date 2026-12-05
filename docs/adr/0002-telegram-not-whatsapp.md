@@ -13,6 +13,10 @@ stay out of git. `page` alerts buzz; `ticket` alerts arrive silently
 - It's free, needs no business verification, and the bot can be revoked
   in a minute.
 - Juku already settled on the same bot (Juku's Phase 5, decision 2).
+  Alerts still go through it. Fern's answers to commands and the daily
+  login move to her own bot once `secrets/fern_bot_token` exists
+  ([ADR-016](0016-fern-answers-commands.md)), so the two never compete
+  to read the shared bot's messages.
 
 **Rejected:**
 - *WhatsApp Cloud API:* Meta business verification, a dedicated number,

@@ -5,12 +5,20 @@ answers to Arthur's commands (gate/bot.py) go this way. Alerts still go
 only through Alertmanager (ADR-001); ADR-014 says why the login doesn't.
 
 Every message goes to the one configured chat: nothing here can write to
-anyone else."""
+anyone else.
+
+Fern can have her own bot (ADR-016): when `fern_bot_token` is among the
+secrets, the gate speaks through it (the login, the sign-in notes, the
+answers to commands) and Alertmanager keeps the shared one for alerts."""
 
 import json
 import urllib.request
 from pathlib import Path
 from typing import Any, cast
+
+# The shared bot (Alertmanager's, and Juku's), and Fern's own if she has one.
+SHARED_TOKEN = "telegram_bot_token"
+FERN_TOKEN = "fern_bot_token"
 
 # A row of buttons under a message: (label, tag sent back when tapped).
 Buttons = list[list[tuple[str, str]]]
@@ -28,10 +36,17 @@ def keyboard(buttons: Buttons) -> dict[str, Any]:
     }
 
 
+def token_file(secrets_dir: Path) -> str:
+    """Fern's own bot when its token is there, else the shared one. Chosen
+    once, at start: a poller's offset belongs to one bot."""
+    return FERN_TOKEN if (secrets_dir / FERN_TOKEN).is_file() else SHARED_TOKEN
+
+
 class Telegram:
-    def __init__(self, api_url: str, secrets_dir: Path) -> None:
+    def __init__(self, api_url: str, secrets_dir: Path, token: str = SHARED_TOKEN) -> None:
         self._api_url = api_url
         self._secrets_dir = secrets_dir
+        self._token = token
 
     def chat_id(self) -> str:
         return (self._secrets_dir / "telegram_chat_id").read_text().strip()
@@ -39,7 +54,7 @@ class Telegram:
     def _call(
         self, method: str, body: dict[str, Any], *, to_chat: bool = True, timeout: float = 10
     ) -> Any:
-        token = (self._secrets_dir / "telegram_bot_token").read_text().strip()
+        token = (self._secrets_dir / self._token).read_text().strip()
         payload = {"chat_id": self.chat_id(), **body} if to_chat else body
         req = urllib.request.Request(
             f"{self._api_url}/bot{token}/{method}",
@@ -110,6 +125,14 @@ class Telegram:
         if note:
             body["text"] = note
         self._call("answerCallbackQuery", body, to_chat=False)
+
+    def clear_commands(self) -> None:
+        """Takes this bot's `/` menu out of this chat only."""
+        self._call(
+            "deleteMyCommands",
+            {"scope": {"type": "chat", "chat_id": self.chat_id()}},
+            to_chat=False,
+        )
 
     def set_commands(self, commands: list[tuple[str, str]]) -> None:
         """The `/` menu, shown in this chat only: nobody else sees it."""
