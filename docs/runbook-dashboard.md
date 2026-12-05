@@ -205,7 +205,7 @@ it. Why it's built this way: [ADR-015](adr/0015-traffic-and-heartbeat.md).
    `docker cp Caddyfile <front-caddy>:/etc/caddy/Caddyfile && docker exec <front-caddy> caddy reload --config /etc/caddy/Caddyfile`
 4. `docker compose up -d vector`, open any site, and within a minute:
    `docker compose exec vector wget -qO- 'http://victoriametrics:8428/api/v1/query?query=sum(fern_http_requests_total)'`
-   returns a number. The dashboard's **Traffic** section fills in.
+   returns a number. The dashboard's **Traffic** page fills in.
 
 ## 9. Fern's heartbeat (ADR-015)
 
@@ -264,7 +264,7 @@ The alerts already there are merged in ([ADR-017](adr/0017-chat-stream.md)).
 
 1. Rebuild both: `docker compose up -d --build gate dashboard`.
 2. Send Fern `/status` in Telegram. On the dashboard, **Chat with Fern**
-   (the speech-bubble icon) shows "Fern is listening for commands", then
+   (the speech-bubble icon, or `#chat`) shows "Fern is listening for commands", then
    your `/status` and her answer within about 5 seconds.
 3. Tap **Check apps** in Telegram: "Tapped Check apps" and the probe's
    result appear. Tap **Again**: the same message changes and says

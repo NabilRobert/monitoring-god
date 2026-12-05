@@ -3,7 +3,7 @@
 Part of the [architecture decisions](README.md).
 
 **Decision:** the dashboard shows the Telegram chat as a live stream, the
-**Chat with Fern** section. It holds what Arthur types and taps, Fern's
+**Chat** page (`#chat`). It holds what Arthur types and taps, Fern's
 answers (with their edits), the alerts, and Fern's and the gate's own
 events. The gate copies each one to the dashboard as it happens. The page
 looks again every 5 seconds and gets only what changed.
