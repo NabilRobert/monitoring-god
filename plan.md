@@ -28,7 +28,9 @@ question Arthur has about the server, in one short message.
 | Command | Answers with | Reads from | |
 |---|---|---|---|
 | `/apps` | Each app: up or down, response time, uptime over 24 h, certificate days left, commits behind `main` | the dashboard's state | Read |
-| `/check [app]` | Probes now instead of waiting up to 30 s: up or down, HTTP code and response time, for one app or all of them. For right after a deploy | blackbox, asked directly | Read |
+| `/check` | Probes every app now instead of waiting up to 30 s: up or down, HTTP code and response time. For right after a deploy | blackbox, asked directly | Read |
+| `/check <app>` | The same for one app: `/check shop`. An unknown name gets the list below | blackbox, asked directly | Read |
+| `/check list` | The names `/check` knows, one per line (the `app` labels in `targets/apps.yml`) | the probe targets | Read |
 
 ### "How's the server?"
 
@@ -41,7 +43,7 @@ question Arthur has about the server, in one short message.
 
 | Command | Answers with | Reads from | |
 |---|---|---|---|
-| `/traffic [24h\|7d\|30d]` | Page views per site, server errors, the slowest 5%, the top countries | the dashboard's traffic counts | Read |
+| `/traffic` | Page views per site in the last 24 h, and the three countries most visitors came from. The rest (errors, speed, bots, other ranges) stays on the dashboard | the dashboard's traffic counts | Read |
 
 ### "Who's been on the server?"
 
@@ -57,10 +59,52 @@ question Arthur has about the server, in one short message.
 | `/silence <alert> <time> [why]` | Silences one alert for maintenance, at most 24 h: `/silence SudoCommand 1h upgrades` | Alertmanager | **Acts** |
 | `/silences` | Lists the silences and when they end | Alertmanager | Read |
 | `/unsilence <id>` | Ends a silence early | Alertmanager | **Acts** |
-| `/help` | The list above, one line each | | Read |
+| `/help` | Every command, what it does, and an example (below). Anything Fern doesn't understand gets this too | | Read |
 
-The commands also go in Telegram's `/` menu, so nothing has to be
-remembered. Replies are short, calm and silent, in Fern's voice.
+The commands also go in Telegram's `/` menu, each with its one-line
+description, so nothing has to be remembered. Replies are short, calm and
+silent, in Fern's voice.
+
+### What `/help` says
+
+```
+Here's what I can do ~
+
+Is everything OK?
+/status — the headline: what's paging, what needs a look, apps up, memory, disk, load
+/ping — whether I'm well myself: each part of the stack, my last heartbeat
+
+Something fired
+/alerts — every alert firing now, since when, with its runbook
+/feed 10 — the last 10 messages I sent you (5 if you leave the number out)
+
+Apps
+/apps — each app: up or down, response time, uptime, certificate, version
+/check — probe every app right now, e.g. after a deploy
+/check shop — probe just one app
+/check list — the app names I can check
+
+Server
+/server — memory, disk, load, swap, uptime, reboot needed
+/containers — only the containers that need a look
+
+Visitors
+/traffic — page views per site today, and the top countries
+
+On the server
+/logins 7d — SSH logins and sudo alerts in the last 7 days (24h if you leave it out)
+
+Access
+/login — a new dashboard login, pinned. Signs everyone out
+
+Quiet
+/silence SudoCommand 1h upgrades — mute one alert for a while (24h at most)
+/silences — what's muted, and until when
+/unsilence 3 — unmute silence 3 early
+```
+
+Only the commands built so far are listed: `/help` grows with each step
+below.
 
 ## What to build first
 
