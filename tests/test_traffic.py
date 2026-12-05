@@ -50,7 +50,7 @@ def busy_vm() -> TrafficVM:
                 ({"site": SITE, "path": "/"}, 30.0),
                 ({"site": OTHER, "path": "/old"}, 0.2),
             ],
-            "topk(8": [({"country": "ID"}, 40.0), ({"country": "SG"}, 2.0)],
+            "topk(250": [({"country": "ID"}, 40.0), ({"country": "SG"}, 2.0)],
             "tlast_over_time": [({}, 42.0)],
             "fern_http_page_duration_seconds_bucket": [(site(SITE), 0.12)],
             'class="5xx"': [(site(SITE), 2.0)],
