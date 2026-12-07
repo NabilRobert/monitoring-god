@@ -41,17 +41,19 @@ Framed's database, so a broken database with a working server shows up as
 errors in the app, not here.
 
 **Yosan** is behind Cloudflare the same way, so the codes above apply. Its
-probe asks `/api/agreement`, which the web container answers by asking
-Yosan's API, so one more code means something:
+probe asks `/api/ready`, which the web container answers by asking Yosan's
+API for its own `/health`, and that checks the database. One more code means
+something, and its body says which half failed:
 
 | Code | Means | Look at |
 |---|---|---|
 | 502 | Caddy is up; Yosan's web container isn't answering | `docker compose -p ava ps`, then `docker compose -p ava logs --tail 100 web` |
-| 503 | The web container is up, but Yosan's API is down or refuses (a setting missing from its `.env`) | `docker compose -p ava logs --tail 100 ava` |
+| 503 `yosan unreachable` | The web container is up, but can't reach Yosan's API (stopped or crash-looping) | `docker compose -p ava ps`, then `docker compose -p ava logs --tail 100 ava` |
+| 503 `yosan not ready` | Yosan's API answers, but its database doesn't | `docker compose -p ava logs --tail 100 ava db` |
 
-The probe doesn't touch the bot or the database, and no alert watches
-containers, so a stopped bot goes unnoticed here: `docker compose -p ava ps`
-shows it.
+`curl -s https://<yosan-domain>/api/ready` shows the body. The probe doesn't
+touch the bot, and no alert watches containers, so a stopped bot goes
+unnoticed here: `docker compose -p ava ps` shows it.
 
 ## What to do
 
