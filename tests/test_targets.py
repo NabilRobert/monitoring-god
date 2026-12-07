@@ -29,4 +29,4 @@ def test_every_target_is_https_so_its_certificate_is_checked():
 
 
 def test_the_live_apps_are_all_probed():
-    assert set(APPS) == {"mcp-backbone", "pitstop-demo", "framed"}
+    assert set(APPS) == {"mcp-backbone", "pitstop-demo", "framed", "yosan"}
