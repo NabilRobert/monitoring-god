@@ -14,3 +14,9 @@
 - targets: ["https://<framed-domain>/"]
   labels:
     app: framed
+# Yosan has no health route. /api/agreement (the text the /terms page shows)
+# is answered by Yosan's API through the web container, so the probe fails
+# when either is down, not only when the page server is.
+- targets: ["https://<yosan-domain>/api/agreement"]
+  labels:
+    app: yosan

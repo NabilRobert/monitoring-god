@@ -40,6 +40,19 @@ The page probe (`/`) proves the Node server answers. It doesn't touch
 Framed's database, so a broken database with a working server shows up as
 errors in the app, not here.
 
+**Yosan** is behind Cloudflare the same way, so the codes above apply. Its
+probe asks `/api/agreement`, which the web container answers by asking
+Yosan's API, so one more code means something:
+
+| Code | Means | Look at |
+|---|---|---|
+| 502 | Caddy is up; Yosan's web container isn't answering | `docker compose -p ava ps`, then `docker compose -p ava logs --tail 100 web` |
+| 503 | The web container is up, but Yosan's API is down or refuses (a setting missing from its `.env`) | `docker compose -p ava logs --tail 100 ava` |
+
+The probe doesn't touch the bot or the database, and no alert watches
+containers, so a stopped bot goes unnoticed here: `docker compose -p ava ps`
+shows it.
+
 ## What to do
 
 - Container stopped or crash-looping: read the last log lines, fix the
